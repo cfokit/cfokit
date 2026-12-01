@@ -24,7 +24,7 @@
 # keep the tag in step with web/.nvmrc. Node 25 and later no longer ship corepack, so it is
 # installed at the version ci.yml and the session hook pin. Only web/ is copied in, which is the
 # whole of what the client may read, apart from the contract it is typed against.
-FROM node:26.12.0-slim@sha256:e556a144463cc8dc53afe8de6d2fa0db5c132fd39ffa232c17641bd40df2bf11 AS web
+FROM node:26.13.0-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS web
 
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /web
@@ -44,7 +44,7 @@ RUN corepack pnpm build
 # The issuer's sign-in theme (ADR-0054 § 1), built by Keycloakify from the same project into a
 # JAR. That needs Maven and a JDK beside Node, taken from the Maven image into the client's stage.
 # The `identity` target below puts the JAR into Keycloak's image.
-FROM maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS maven
+FROM maven:3.10.0-eclipse-temurin-27@sha256:a83dca2f65c72ace081f55a63231adbd6d88741caa4fdc68f7d5c9e450d1070c AS maven
 
 FROM web AS sign-in-theme
 COPY --from=maven /opt/java/openjdk /opt/java/openjdk
@@ -72,7 +72,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 # and checksum, kept to those of 12 to 128 characters: 12 is the shortest minimum a deployment may
 # set (CFOKIT_PASSWORD_MIN_LENGTH), and anything shorter is refused before the list is read. The
 # download stays in this stage; the identity image carries the 9.5 MB result and its license.
-FROM python:3.15.0-slim@sha256:f5b92f2a669a4c347044f29367f31983280b648250ca94dea66f98c53bc87e58 AS breached-passwords
+FROM python:3.15.1-slim@sha256:533b0b2f9b5d46fd097091cf826f27902f1d6c3bca714b6dc74551356aa97a51 AS breached-passwords
 ADD --checksum=sha256:18dc49ca32b62455a61e3398f4ab9f93eb700ff142fa0d4b9fd11a727f3b80e4 \
     https://raw.githubusercontent.com/danielmiessler/SecLists/12274c98fdebe98c7a7284914436a472ed469aed/Passwords/Common-Credentials/Pwdb_top-10000000.txt \
     /tmp/passwords.txt
@@ -84,7 +84,7 @@ RUN LC_ALL=C awk 'length($0) >= 12 && length($0) <= 128' /tmp/passwords.txt \
     | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sort -u > /out/cfokit-breached.txt \
     && rm /tmp/passwords.txt
 
-FROM quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332 AS identity
+FROM quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3 AS identity
 COPY --from=breached-passwords /out/ /opt/keycloak/data/password-blacklists/
 COPY --from=sign-in-theme /web/dist_keycloak/cfokit-theme.jar /opt/keycloak/providers/
 # The realm, imported on first start where nothing mounts it — Cloud Run mounts nothing
@@ -95,7 +95,7 @@ COPY infra/keycloak/cfokit-realm.json /opt/keycloak/data/import/cfokit-realm.jso
 COPY infra/keycloak/realm-settings.sh /opt/cfokit/realm-settings.sh
 
 # ---------------------------------------------------------------------------
-FROM python:3.15.0-slim@sha256:f5b92f2a669a4c347044f29367f31983280b648250ca94dea66f98c53bc87e58 AS builder
+FROM python:3.15.1-slim@sha256:533b0b2f9b5d46fd097091cf826f27902f1d6c3bca714b6dc74551356aa97a51 AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 /uv /usr/local/bin/uv
 
@@ -147,7 +147,7 @@ COPY scripts/synthetic_books/ ./scripts/synthetic_books/
 CMD ["uv", "run", "--no-sync", "pytest", "tests/integration"]
 
 # ---------------------------------------------------------------------------
-FROM python:3.15.0-slim@sha256:f5b92f2a669a4c347044f29367f31983280b648250ca94dea66f98c53bc87e58 AS runtime
+FROM python:3.15.1-slim@sha256:533b0b2f9b5d46fd097091cf826f27902f1d6c3bca714b6dc74551356aa97a51 AS runtime
 
 RUN groupadd --system cfokit && useradd --system --gid cfokit --create-home cfokit
 
