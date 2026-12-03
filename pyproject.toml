@@ -140,7 +140,7 @@ docstring-code-format = true
 [tool.mypy]
 strict = true
 python_version = "3.14"
-files = ["src", "scripts", "tests", "infra/tls"]
+files = ["src", "scripts", "tests", "infra/tls", "infra/gcp/identity_token.py"]
 # `tests/integration` is on the path for the same reason `scripts` is on pytest's:
 # `tests` is deliberately not a package, so a helper module beside a test file is
 # imported absolutely, the way pytest's default import mode resolves it.

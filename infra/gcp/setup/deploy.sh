@@ -86,7 +86,12 @@ done_ "published"
 
 step "Roll out"
 for service in cfokit-rest cfokit-mcp cfokit-agent; do
-  gcloud run services update "$service" --region "$CFOKIT_REGION" --image "$app" --quiet >/dev/null
+  # Named, because the agent has a sidecar once it signs in to the Claude API by federation, and
+  # the new image goes into the first container only (ADR-0085).
+  container="$(gcloud run services describe "$service" --region "$CFOKIT_REGION" \
+    --format 'value(spec.template.spec.containers[0].name)')"
+  gcloud run services update "$service" --region "$CFOKIT_REGION" \
+    ${container:+--container "$container"} --image "$app" --quiet >/dev/null
   done_ "$service"
 done
 gcloud run services update cfokit-identity --region "$CFOKIT_REGION" --image "$identity" --quiet >/dev/null

@@ -128,6 +128,7 @@ nothing cites these but this repository. They are added when something breaks wi
 | [0082](0082-a-quickbooks-online-import-requires-the-aging-reports.md) | A QuickBooks Online file import requires the A/R and A/P Aging Detail reports, and refuses unless they tie | Proposed |
 | [0083](0083-a-quickbooks-online-import-reads-the-api.md) | A QuickBooks Online import is a component that archives the API, with its own skill, and exports as tie-out evidence | Proposed |
 | [0084](0084-cfokit-stays-connected-to-the-source-until-the-import-is-accepted.md) | CFOKit stays connected to the system it imports from until the import is accepted | Proposed |
+| [0085](0085-the-agent-signs-in-to-the-claude-api-with-its-google-identity.md) | CFOKit's agent signs in to the Claude API with its Google identity, kept in a file by a sidecar | Accepted |
 
 ## Deferred — decided in principle, waiting on a need
 
