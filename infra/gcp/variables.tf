@@ -79,3 +79,17 @@ variable "backup_location" {
   type        = string
   default     = "us"
 }
+
+variable "anthropic_federation" {
+  description = <<-EOT
+    The Claude API federation rule the agent signs in with instead of an API key (ADR-0085): the
+    rule's id, the organization's id and, if the rule targets one, the workspace's id, all from
+    the Claude Console. Names, not secrets. Null keeps the agent on the anthropic-api-key secret.
+  EOT
+  type = object({
+    rule_id         = string
+    organization_id = string
+    workspace_id    = optional(string)
+  })
+  default = null
+}

@@ -132,7 +132,36 @@ resource "google_cloud_run_v2_service" "api" {
 # only through MCP and the issuer only to exchange a person's token, both at their public
 # addresses, as any client does. It holds no database credential. Its egress is private ranges
 # only, as the organization policy requires of every service, so public calls go out directly.
+#
+# Its inference credential is the API key in the anthropic-api-key secret until a federation rule
+# is configured (var.anthropic_federation). Then a sidecar keeps a Google identity token for its
+# service account in an in-memory file, and the Anthropic SDK exchanges that for short-lived access
+# tokens, so no key exists to expire or leak (ADR-0085). The sidecar, not the agent, reads the
+# metadata server, so the agent's configuration stays environment variables only (ADR-0004).
 # ---------------------------------------------------------------------------------------------
+locals {
+  agent_federated  = var.anthropic_federation != null
+  agent_token_dir  = "/run/anthropic"
+  agent_token_file = "/run/anthropic/token"
+
+  # Only the variables that have a value, so a key-only deployment sets none of them.
+  agent_federation_env = {
+    for name, value in {
+      ANTHROPIC_FEDERATION_RULE_ID  = try(var.anthropic_federation.rule_id, null)
+      ANTHROPIC_ORGANIZATION_ID     = try(var.anthropic_federation.organization_id, null)
+      ANTHROPIC_WORKSPACE_ID        = try(var.anthropic_federation.workspace_id, null)
+      ANTHROPIC_IDENTITY_TOKEN_FILE = local.agent_federated ? local.agent_token_file : null
+    } : name => value if value != null
+  }
+
+  agent_secret_env = {
+    for name, secret in {
+      AUTH_CLIENT_SECRET = "agent-client-secret"
+      ANTHROPIC_API_KEY  = local.agent_federated ? null : "anthropic-api-key"
+    } : name => secret if secret != null
+  }
+}
+
 resource "google_cloud_run_v2_service" "agent" {
   name                = "cfokit-agent"
   location            = var.region
@@ -155,23 +184,28 @@ resource "google_cloud_run_v2_service" "agent" {
       egress = "PRIVATE_RANGES_ONLY"
     }
 
+    # First, so it stays the container the deploy rolls a new image into (setup/deploy.sh).
     containers {
+      name    = "agent"
       image   = local.app_image
       command = ["python", "-m", "cfokit.agent"]
+
+      # With federation, it starts only once the sidecar has written the first token.
+      depends_on = local.agent_federated ? ["identity-token"] : []
 
       ports {
         container_port = 8080
       }
 
       dynamic "env" {
-        for_each = {
+        for_each = merge({
           CFOKIT_API_URL      = "https://${local.app_host}"
           CFOKIT_MCP_URL      = "https://${local.mcp_host}/mcp"
           AUTH_ISSUER_URL     = local.issuer_url
           AUTH_CLIENT_ID      = "cfokit-agent"
           WEB_PUBLIC_BASE_URL = "https://${local.app_host}"
           LOG_LEVEL           = "info"
-        }
+        }, local.agent_federation_env)
         content {
           name  = env.key
           value = env.value
@@ -179,10 +213,7 @@ resource "google_cloud_run_v2_service" "agent" {
       }
 
       dynamic "env" {
-        for_each = {
-          AUTH_CLIENT_SECRET = "agent-client-secret"
-          ANTHROPIC_API_KEY  = "anthropic-api-key"
-        }
+        for_each = local.agent_secret_env
         content {
           name = env.key
           value_source {
@@ -202,6 +233,14 @@ resource "google_cloud_run_v2_service" "agent" {
         startup_cpu_boost = true
       }
 
+      dynamic "volume_mounts" {
+        for_each = local.agent_federated ? ["identity-token"] : []
+        content {
+          name       = volume_mounts.value
+          mount_path = local.agent_token_dir
+        }
+      }
+
       # As the API's: it scales to zero, so most turns start cold.
       startup_probe {
         http_get {
@@ -210,6 +249,56 @@ resource "google_cloud_run_v2_service" "agent" {
         period_seconds    = 5
         timeout_seconds   = 3
         failure_threshold = 24
+      }
+    }
+
+    # The sidecar, from the same image: fetches the service account's identity token for the
+    # Claude API from the metadata server and replaces the file every ten minutes
+    # (identity_token.py). Its port is opened only once the first token is written, which is what
+    # the startup probe waits for. It serves nothing.
+    dynamic "containers" {
+      for_each = local.agent_federated ? ["identity-token"] : []
+      content {
+        name    = containers.value
+        image   = local.app_image
+        command = ["python", "-I", "-c", file("${path.module}/identity_token.py")]
+
+        env {
+          name  = "ANTHROPIC_IDENTITY_TOKEN_FILE"
+          value = local.agent_token_file
+        }
+
+        volume_mounts {
+          name       = "identity-token"
+          mount_path = local.agent_token_dir
+        }
+
+        resources {
+          limits = {
+            cpu    = "0.5"
+            memory = "256Mi"
+          }
+        }
+
+        startup_probe {
+          tcp_socket {
+            port = 8090
+          }
+          period_seconds    = 2
+          timeout_seconds   = 1
+          failure_threshold = 30
+        }
+      }
+    }
+
+    dynamic "volumes" {
+      for_each = local.agent_federated ? ["identity-token"] : []
+      content {
+        name = volumes.value
+        empty_dir {
+          medium     = "MEMORY"
+          size_limit = "1Mi"
+        }
       }
     }
   }

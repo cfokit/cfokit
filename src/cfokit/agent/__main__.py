@@ -43,14 +43,23 @@ def _model(settings: AgentSettings) -> Model | None:
         # For recording the documentation with no credential (ADR-0074); never Claude.
         log.warning("the agent is answering from a script, not a model")
         return scripted_model()
-    if settings.anthropic_api_key is None:
+    if settings.anthropic_api_key is None and not settings.anthropic_federation:
         log.warning("no inference credential is configured; the chat is off")
         return None
     from pydantic_ai.models.anthropic import AnthropicModel
     from pydantic_ai.providers.anthropic import AnthropicProvider
 
+    if settings.anthropic_api_key is not None:
+        return AnthropicModel(
+            settings.model, provider=AnthropicProvider(api_key=settings.anthropic_api_key)
+        )
+    # Federation: the SDK reads the rule, the organization and the token file from the
+    # environment, exchanges the token for a short-lived access token, and exchanges again
+    # before that one expires, reading the file afresh each time (ADR-0085).
+    from anthropic import AsyncAnthropic
+
     return AnthropicModel(
-        settings.model, provider=AnthropicProvider(api_key=settings.anthropic_api_key)
+        settings.model, provider=AnthropicProvider(anthropic_client=AsyncAnthropic())
     )
 
 
