@@ -8,6 +8,9 @@ from __future__ import annotations
 from cfokit.ledger.errors import LedgerError
 
 __all__ = [
+    "FeedProviderFailed",
+    "FeedSyncUnsettled",
+    "FeedTokenUnreadable",
     "LineOutsidePeriod",
     "StatementDoesNotBalance",
     "StatementInvalid",
@@ -61,3 +64,44 @@ class StatementNotFound(LedgerError):
 
     code = "statement_not_found"
     status = 404
+
+
+class FeedProviderFailed(LedgerError):
+    """The bank feed's provider refused a call or could not be reached.
+
+    `provider_code` is the provider's own code — Plaid's `ITEM_LOGIN_REQUIRED`, say — kept
+    apart from the message so a connection's repair can branch on it. The message names the
+    code and the operation and nothing the provider returned beyond them, because a provider's
+    message can carry an account name or an institution's text.
+    """
+
+    code = "feed_provider_failed"
+    status = 502
+
+    def __init__(self, message: str, *, provider_code: str | None = None) -> None:
+        super().__init__(message)
+        self.provider_code = provider_code
+
+
+class FeedSyncUnsettled(LedgerError):
+    """A synchronization kept changing underneath itself and was abandoned.
+
+    The provider asks a client to restart from the first cursor when the data moves during
+    paging (ADR-0062 § 4). Bounded, so a connection that never settles fails its run and is
+    retried later rather than holding a worker.
+    """
+
+    code = "feed_sync_unsettled"
+    status = 503
+
+
+class FeedTokenUnreadable(LedgerError):
+    """A sealed feed credential could not be opened.
+
+    Either the key is not the one it was sealed with, or the sealed bytes were moved to
+    another connection or another entity — which the seal binds them to (ADR-0062 § 6). Never
+    carries the bytes.
+    """
+
+    code = "feed_token_unreadable"
+    status = 500

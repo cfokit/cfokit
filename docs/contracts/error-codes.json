@@ -40,6 +40,18 @@
     "error": "EntityNotFound"
   },
   {
+    "code": "feed_provider_failed",
+    "error": "FeedProviderFailed"
+  },
+  {
+    "code": "feed_sync_unsettled",
+    "error": "FeedSyncUnsettled"
+  },
+  {
+    "code": "feed_token_unreadable",
+    "error": "FeedTokenUnreadable"
+  },
+  {
     "code": "file_not_found",
     "error": "FileNotFound"
   },

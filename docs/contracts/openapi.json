@@ -586,7 +586,13 @@
             "type": "string"
           },
           "source_kind": {
-            "$ref": "#/components/schemas/SourceKind"
+            "description": "Upload or manual. A feed's lines are written only by CFOKit's own synchronization, never sent by a caller (ADR-0062 § 1).",
+            "enum": [
+              "upload",
+              "manual"
+            ],
+            "title": "Source Kind",
+            "type": "string"
           },
           "source_ref": {
             "description": "The source's own name for this line. Its identity: running the same line again replays rather than booking it twice, and two identical lines are two lines.",
@@ -2806,16 +2812,6 @@
         ],
         "title": "SourceEntryModel",
         "type": "object"
-      },
-      "SourceKind": {
-        "description": "How a candidate reached us. Matchable, because it is a legitimate discriminator:\na figure keyed by hand and one delivered by a feed are not equally trusted.",
-        "enum": [
-          "feed",
-          "upload",
-          "manual"
-        ],
-        "title": "SourceKind",
-        "type": "string"
       },
       "SourceLineModel": {
         "description": "One posting line. Positive is a debit, as everywhere else.",

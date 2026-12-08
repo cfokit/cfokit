@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 
 class SourceKind(StrEnum):
@@ -32,6 +33,13 @@ class SourceKind(StrEnum):
     FEED = "feed"
     UPLOAD = "upload"
     MANUAL = "manual"
+
+
+CallerSourceKind = Literal[SourceKind.UPLOAD, SourceKind.MANUAL]
+"""The kinds a caller may send. Not `feed`: a feed's lines are written only by CFOKit's own
+synchronization, and an interface that accepted one would let anyone with write access book a
+line that reads as delivered by the bank (ADR-0062 § 1). Narrowed in the published type, so the
+refusal is the contract's and not a check that a later handler could forget."""
 
 
 class Direction(StrEnum):
