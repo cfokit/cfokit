@@ -17,9 +17,11 @@ import psycopg
 from cfokit.activity.feed import Change, Synchronized
 
 __all__ = [
+    "ChangedLine",
     "MappedAccount",
     "OwedLine",
     "StoredConnection",
+    "changed_lines",
     "connection",
     "current_cursor",
     "insert_account",
@@ -301,6 +303,63 @@ def lines_of(conn: psycopg.Connection[Any], sync_id: str) -> list[OwedLine]:
         )
         for r in rows
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class ChangedLine:
+    """A change in one sync to a transaction that had already become a line."""
+
+    change_id: str
+    kind: str
+    transaction_id: str
+
+
+def changed_lines(conn: psycopg.Connection[Any], sync_id: str) -> list[ChangedLine]:
+    """This sync's modifications and removals of transactions that were lines (ADR-0062 § 5).
+
+    A transaction was a line when an added, posted version of it arrived on a mapped account,
+    in an earlier sync or earlier in this one. A pending transaction, or one on an account
+    nobody mapped, was never a line, so its change asks nothing; that is the pending one
+    removed when it posts. A modification asks only when it changes something the line
+    carried into the books (the date, the amount, the currency, the account, the payee or the
+    description) against the version stored just before it.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "WITH ordered AS ("
+            "  SELECT c.*, s.sequence"
+            "  FROM feed_change c JOIN feed_sync s ON s.id = c.sync_id"
+            "  WHERE c.connection_id ="
+            "    (SELECT connection_id FROM feed_sync WHERE id = %(sync)s)"
+            ")"
+            " SELECT c.id, c.kind, c.transaction_id"
+            " FROM ordered c"
+            " WHERE c.sync_id = %(sync)s AND c.kind IN ('modified', 'removed')"
+            "   AND EXISTS ("
+            "     SELECT 1 FROM ordered a"
+            "     JOIN feed_account m ON m.connection_id = a.connection_id"
+            "                        AND m.provider_account_id = a.provider_account_id"
+            "     WHERE a.transaction_id = c.transaction_id"
+            "       AND a.kind = 'added' AND a.pending = false"
+            "       AND (a.sequence, a.position) < (c.sequence, c.position))"
+            "   AND (c.kind = 'removed' OR EXISTS ("
+            "     SELECT 1 FROM ("
+            "       SELECT p.* FROM ordered p"
+            "       WHERE p.transaction_id = c.transaction_id AND p.kind <> 'removed'"
+            "         AND (p.sequence, p.position) < (c.sequence, c.position)"
+            "       ORDER BY p.sequence DESC, p.position DESC LIMIT 1"
+            "     ) prior"
+            "     WHERE (prior.transaction_date, prior.amount, prior.commodity,"
+            "            prior.provider_account_id, prior.payee, prior.description)"
+            "       IS DISTINCT FROM (c.transaction_date, c.amount, c.commodity,"
+            "            c.provider_account_id, c.payee, c.description)))"
+            " ORDER BY c.position",
+            {"sync": sync_id},
+        )
+        return [
+            ChangedLine(change_id=str(r[0]), kind=str(r[1]), transaction_id=str(r[2]))
+            for r in cur.fetchall()
+        ]
 
 
 def insert_handoff(

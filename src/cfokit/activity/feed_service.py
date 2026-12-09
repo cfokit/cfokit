@@ -31,6 +31,7 @@ from cfokit.activity.feed import LinkCompleted, Provider, line_reference
 from cfokit.activity.feed_repository import (
     MappedAccount,
     StoredConnection,
+    changed_lines,
     connection,
     current_cursor,
     insert_account,
@@ -45,9 +46,11 @@ from cfokit.activity.seal import Seal
 from cfokit.ledger.errors import AccountNotFound
 from cfokit.ledger.repository.unit_of_work import Database, EntityWrite
 from cfokit.ledger.service.authorization import Capability, authorize, authorize_own_act
+from cfokit.ledger.service.notifications import notify_holders
 from cfokit.ledger.service.principal import ActorClass, Principal
 
 __all__ = [
+    "FEED_LINE_CHANGED",
     "FEED_SYNC",
     "AccountMapping",
     "FeedLine",
@@ -62,6 +65,11 @@ __all__ = [
 FEED_SYNC = "feed_sync"
 """The kind of unattended work a connection's sync is (ADR-0061). Its reference is the
 connection's id."""
+
+FEED_LINE_CHANGED = "feed_line_changed"
+"""The notification asking a person about a line the bank changed or removed after it was
+booked (ADR-0062 § 5). Its subject is the line's reference, so every question about one line is
+closed by one answer."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +257,18 @@ def synchronize(
             window=window,
             synchronized=synchronized,
         )
+        # The books are untouched: a person's answer is a correcting entry or nothing
+        # (ADR-0007). Asked of whoever could post that entry, in the transaction that stores
+        # the change, so the change is never stored without the question.
+        changed = changed_lines(write.connection, sync_id)
+        for line in changed:
+            notify_holders(
+                write,
+                Capability.POST,
+                notification_class=FEED_LINE_CHANGED,
+                subject_ref=line_reference(connection_id, line.transaction_id),
+                link=f"/app/companies/{entity_id}",
+            )
         write.record_audit(
             request_id=run_id,
             actor=_acting(stored.connected_by).audit_actor,
@@ -261,6 +281,7 @@ def synchronize(
                 "modified": counts.modified,
                 "removed": counts.removed,
                 "pending": counts.pending,
+                "questions": len(changed),
                 "pages": synchronized.pages,
                 "restarts": synchronized.restarts,
             },

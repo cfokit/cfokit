@@ -23,6 +23,7 @@ from cfokit.activity.errors import (
     FeedProviderFailed,
     FeedTokenUnreadable,
 )
+from cfokit.activity.feed_repository import changed_lines
 from cfokit.activity.feed_service import (
     FEED_SYNC,
     AccountMapping,
@@ -160,6 +161,17 @@ class Feed:
             " WHERE entity_id = %(entity)s AND status = 'posted'"
         )[0][0]
         return int(count)
+
+    def questions(self) -> list[tuple[str, str]]:
+        """Each open question about a changed line, as (recipient, line reference), sorted."""
+        return [
+            (str(r[0]), str(r[1]))
+            for r in self.rows(
+                "SELECT recipient, subject_ref FROM notification"
+                " WHERE entity_id = %(entity)s AND notification_class = 'feed_line_changed'"
+                " ORDER BY subject_ref, recipient"
+            )
+        ]
 
     def ref(self, transaction_id: str) -> str:
         return f"feed:{self.connection_id}:{transaction_id}"
@@ -311,16 +323,83 @@ def test_pending_then_posted_is_one_line_and_changes_move_nothing(
     assert feed.rows(POSTED_AMOUNTS) == coffee
 
 
+def test_a_change_to_a_booked_line_is_a_question_and_moves_nothing(
+    feed: Feed, chart: dict[str, str]
+) -> None:
+    """ADR-0062 § 5: the bank tips the coffee and withdraws the design tool, both lines already
+    booked, so each is a question to whoever could post the correction. The pending flight it
+    withdraws when the flight posts was never a line, so it asks nothing."""
+    approve(
+        feed.database,
+        entity_id=feed.entity,
+        principal=OWNER,
+        label="Coffee to meals",
+        precedence=10,
+        account_id=chart["Meals"],
+        predicates=(Predicate(1, Field.PAYEE, Operator.CONTAINS, "blue bottle"),),
+    )
+    feed.sync()
+    coffee = feed.rows(POSTED_AMOUNTS)
+    assert feed.questions() == []
+
+    feed.sync()
+
+    assert feed.questions() == [
+        (OWNER.id, feed.ref("txn-replay-0001")),
+        (OWNER.id, feed.ref("txn-replay-0003")),
+    ]
+    assert feed.rows(POSTED_AMOUNTS) == coffee
+
+
+def test_a_modification_that_changes_nothing_booked_asks_nothing(feed: Feed) -> None:
+    """ADR-0062 § 5 asks about a change to a coded line. A provider also sends modifications
+    to fields CFOKit does not store, which arrive identical in every field the line booked;
+    those change nothing and ask nothing. Arranged by hand, because the replay sends neither."""
+    feed.sync()
+    run = feed.run()
+    with feed.owner_conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO feed_sync (entity_id, connection_id, run_id, cursor_before,"
+            " cursor_after, added, modified, removed, pending, pages, restarts)"
+            " VALUES (%s, %s, %s, 'cursor-replay-2', 'cursor-hand', 0, 2, 0, 0, 1, 0)"
+            " RETURNING id",
+            (feed.entity, feed.connection_id, run.id),
+        )
+        row = cur.fetchone()
+        assert row is not None
+        sync_id = str(row[0])
+        # The coffee twice over: once exactly as booked, once with its description changed.
+        for position, description in ((1, None), (2, "BLUE BOTTLE #12 OAKLAND")):
+            cur.execute(
+                "INSERT INTO feed_change (entity_id, connection_id, sync_id, position, kind,"
+                " transaction_id, provider_account_id, pending, pending_transaction_id,"
+                " transaction_date, amount, commodity, payee, description, received)"
+                " SELECT entity_id, connection_id, %s, %s, 'modified', transaction_id,"
+                " provider_account_id, pending, pending_transaction_id, transaction_date,"
+                " amount, commodity, payee, coalesce(%s, description), received"
+                " FROM feed_change WHERE connection_id = %s"
+                " AND transaction_id = 'txn-replay-0001' AND kind = 'added'",
+                (sync_id, position, description, feed.connection_id),
+            )
+
+    changed = changed_lines(feed.owner_conn, sync_id)
+
+    assert [(c.kind, c.transaction_id) for c in changed] == [("modified", "txn-replay-0001")]
+
+
 def test_a_sync_with_nothing_new_is_recorded_and_codes_nothing(feed: Feed) -> None:
     """`BKP-21`: a sync that delivered nothing is a row, told apart from one that never ran."""
     feed.sync()
     feed.sync()
     decided = feed.decided()
 
+    questions = feed.questions()
+
     feed.sync()
 
     assert feed.syncs()[2] == ("cursor-replay-3", "cursor-replay-3", 0, 0, 0, 0)
     assert feed.decided() == decided
+    assert feed.questions() == questions
 
 
 def test_a_refusal_mid_sync_leaves_the_cursor_and_the_changes_as_they_were(feed: Feed) -> None:
@@ -453,6 +532,17 @@ def test_an_unmapped_account_is_stored_and_never_booked(
         )
         # Coffee, payroll and the utility are on checking; the design tool is the card's.
         assert cur.fetchall() == [(3,)]
+
+    # The bank then withdraws the design tool. It was never a line, so it asks nothing; the
+    # coffee it tips was one.
+    handler(database, Run(run_id, entity, FEED_SYNC, connection_id, None, None, 2))
+    with owner_conn.cursor() as cur:
+        cur.execute(
+            "SELECT subject_ref FROM notification"
+            " WHERE entity_id = %s AND notification_class = 'feed_line_changed'",
+            (entity,),
+        )
+        assert cur.fetchall() == [(f"feed:{connection_id}:txn-replay-0001",)]
 
 
 def test_a_key_that_did_not_seal_the_token_opens_nothing(feed: Feed) -> None:
