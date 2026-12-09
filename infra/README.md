@@ -37,8 +37,14 @@ metadata lookups, no provider SDK imports at module scope.
 | `MCP_PUBLIC_BASE_URL` | no | REST service only: the MCP service's `PUBLIC_BASE_URL`, which the web client shows a person connecting their agent. Unset, it says it does not know. |
 | `AGENT_PUBLIC_BASE_URL` | no | REST service only: CFOKit's agent's own address, where the web client's chat window sends a turn, and which its CSP may connect to (ADR-0075 § 1). Unset, the client has no chat. |
 | `WEB_PUBLIC_BASE_URL` | no | MCP service only: the REST service's `PUBLIC_BASE_URL`, where the web client is, which a refusal links a person to when their agent is not allowed. Unset, the MCP service's own `PUBLIC_BASE_URL` is used. |
+| `FEED_PROVIDER` | no | The bank feed's provider: `none` (the default: no feed work runs, uploads remain), `plaid`, or `replay`, the fake bank for local development and tests. **Every entrypoint refuses to start with `replay` unless `PUBLIC_BASE_URL` is a loopback address** (ADR-0062 § 2). |
+| `FEED_TOKEN_KEY` | with a feed | 32 random bytes, base64: the AES-256-GCM key that seals each connection's provider token (ADR-0062 § 6). A secret; populate it out of band. Lose it and every connection must be linked again. |
+| `PLAID_ENV` | with `plaid` | `sandbox` or `production`. |
+| `PLAID_CLIENT_ID` | with `plaid` | Plaid's client id. |
+| `PLAID_SECRET` | with `plaid` | Plaid's secret for `PLAID_ENV`. A secret; populate it out of band. |
 
-There is deliberately no variable selecting a cloud, a region, or a provider.
+There is deliberately no variable selecting a cloud, a region, or a cloud provider. `FEED_PROVIDER`
+names a bank feed's provider, which is a business's choice of service, not a target's.
 
 **Separate components** — anything running in its own runtime and reaching the API rather than the
 database (ADR-0022) — read three more (ADR-0032):

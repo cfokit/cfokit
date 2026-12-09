@@ -8,6 +8,9 @@ from __future__ import annotations
 from cfokit.ledger.errors import LedgerError
 
 __all__ = [
+    "FeedAccountUnknown",
+    "FeedAlreadyConnected",
+    "FeedConnectionNotFound",
     "FeedProviderFailed",
     "FeedSyncUnsettled",
     "FeedTokenUnreadable",
@@ -105,3 +108,28 @@ class FeedTokenUnreadable(LedgerError):
 
     code = "feed_token_unreadable"
     status = 500
+
+
+class FeedConnectionNotFound(LedgerError):
+    """No bank feed connection with this id in this entity."""
+
+    code = "feed_connection_not_found"
+    status = 404
+
+
+class FeedAlreadyConnected(LedgerError):
+    """The entity already holds this link to the institution (ADR-0062 § 3).
+
+    A second connection to the same link would sync every transaction twice. The person
+    repairs the one they have instead.
+    """
+
+    code = "feed_already_connected"
+    status = 409
+
+
+class FeedAccountUnknown(LedgerError):
+    """A mapping names a provider account the link does not reach."""
+
+    code = "feed_account_unknown"
+    status = 422

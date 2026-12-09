@@ -42,6 +42,7 @@ from cfokit.ledger.service.notifications import notify_holders
 __all__ = [
     "WORK_FAILED",
     "Flow",
+    "Handler",
     "Kind",
     "PassReport",
     "Run",

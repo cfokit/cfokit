@@ -40,6 +40,18 @@
     "error": "EntityNotFound"
   },
   {
+    "code": "feed_account_unknown",
+    "error": "FeedAccountUnknown"
+  },
+  {
+    "code": "feed_already_connected",
+    "error": "FeedAlreadyConnected"
+  },
+  {
+    "code": "feed_connection_not_found",
+    "error": "FeedConnectionNotFound"
+  },
+  {
     "code": "feed_provider_failed",
     "error": "FeedProviderFailed"
   },
