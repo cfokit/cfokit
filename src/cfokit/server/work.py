@@ -46,7 +46,7 @@ IDLE_SECONDS = 5
 # A connection with no successful sync for this long is synced anyway (ADR-0061 § 2). The
 # provider's webhook says sooner when there is something new; this is what catches a webhook
 # that never came.
-FEED_SYNC_INTERVAL = timedelta(hours=6)
+FEED_SYNC_INTERVAL = timedelta(days=1)
 
 # Plaid's default Production limit on /transactions/sync is 2,500 a minute per client, and 500 a
 # minute for a request with an empty cursor, which every first sync is

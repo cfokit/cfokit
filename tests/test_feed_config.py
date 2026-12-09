@@ -73,7 +73,7 @@ def test_every_entrypoint_refuses_the_replay_on_a_reachable_address(
             main(entrypoint)
 
 
-def test_the_replay_on_loopback_registers_a_six_hourly_sync(
+def test_the_replay_on_loopback_registers_a_daily_sync(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FEED_PROVIDER", "replay")
@@ -81,7 +81,7 @@ def test_the_replay_on_loopback_registers_a_six_hourly_sync(
     registered = kinds(SETTINGS, load_feed_settings("https://localhost:8443"))
     interval = registered[FEED_SYNC].interval
     assert interval is not None
-    assert interval.total_seconds() == 6 * 60 * 60
+    assert interval.total_seconds() == 24 * 60 * 60
 
 
 @pytest.mark.parametrize(
