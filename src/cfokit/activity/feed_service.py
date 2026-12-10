@@ -14,6 +14,8 @@ what says the act was unattended.
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -27,13 +29,14 @@ from cfokit.activity.errors import (
     FeedProviderFailed,
     FeedTokenUnreadable,
 )
-from cfokit.activity.feed import LinkCompleted, Provider, line_reference
+from cfokit.activity.feed import LinkCompleted, LinkStarted, Provider, line_reference
 from cfokit.activity.feed_repository import (
     MappedAccount,
     StoredConnection,
     changed_lines,
     connection,
     current_cursor,
+    holding_link,
     insert_account,
     insert_connection,
     insert_handoff,
@@ -43,7 +46,7 @@ from cfokit.activity.feed_repository import (
     syncs_owed,
 )
 from cfokit.activity.seal import Seal
-from cfokit.ledger.errors import AccountNotFound
+from cfokit.ledger.errors import AccountNotFound, LedgerError
 from cfokit.ledger.repository.unit_of_work import Database, EntityWrite
 from cfokit.ledger.service.authorization import Capability, authorize, authorize_own_act
 from cfokit.ledger.service.notifications import notify_holders
@@ -54,13 +57,19 @@ __all__ = [
     "FEED_SYNC",
     "AccountMapping",
     "FeedLine",
+    "LinkedAccount",
     "Owed",
     "Synced",
+    "begin_link",
     "connect",
+    "feed_user_reference",
+    "finish_link",
     "handoffs_owed",
     "record_handoff",
     "synchronize",
 ]
+
+_log = logging.getLogger(__name__)
 
 FEED_SYNC = "feed_sync"
 """The kind of unattended work a connection's sync is (ADR-0061). Its reference is the
@@ -77,6 +86,19 @@ class AccountMapping:
     """A person's choice: this provider account's activity lands on this ledger account."""
 
     provider_account_id: str
+    account_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedAccount:
+    """One account the linking screen reported, and the ledger account the person chose for it.
+
+    `mask` is the last digits the provider shows, as the screen handed them back: with the
+    institution, what tells a duplicate before the exchange (ADR-0062 § 3).
+    """
+
+    provider_account_id: str
+    mask: str | None
     account_id: str
 
 
@@ -129,7 +151,7 @@ def connect(
     """Store a finished link, its sealed token and its account mappings, and start its sync.
 
     **A person's own act** (§ 3): their bank goes where they say, so a delegated session may
-    not connect one. The first sync is enqueued in the same transaction and the six-hourly
+    not connect one. The first sync is enqueued in the same transaction and the daily
     backstop is started with it, so a connection that exists is one that will sync.
     """
     connection_id = str(uuid.uuid4())
@@ -194,6 +216,97 @@ def connect(
             detail={"provider": provider_name, "accounts": len(mapped)},
         )
     return connection_id
+
+
+def feed_user_reference(principal_id: str) -> str:
+    """The provider's name for the person linking: opaque, stable, and not their identity.
+
+    Plaid asks that `client_user_id` carry no personal information, and an issuer's subject
+    can be an email address, so it is a digest of the subject rather than the subject.
+    """
+    return hashlib.sha256(f"cfokit-feed-user:{principal_id}".encode()).hexdigest()
+
+
+def begin_link(
+    database: Database, *, entity_id: str, principal: Principal, provider: Provider
+) -> LinkStarted:
+    """A link token for the connect page, for a person who may connect this company's bank.
+
+    Checked first, in a transaction that writes nothing, so a token is never created for
+    someone who could not use it (ADR-0062 § 3). The provider is called after it commits, as
+    no transaction is ever open across a provider call. Records nothing: a token that is never
+    used changes nothing, and expires.
+    """
+    with database.entity_write(entity_id) as write:
+        authorize_own_act(write, principal)
+        authorize(write, Capability.RECORD, principal)
+    return provider.begin_link(user_reference=feed_user_reference(principal.id), webhook=None)
+
+
+def finish_link(
+    database: Database,
+    *,
+    entity_id: str,
+    principal: Principal,
+    request_id: str,
+    provider_name: str,
+    provider: Provider,
+    seal: Seal,
+    public_token: str,
+    institution_name: str | None,
+    accounts: Sequence[LinkedAccount],
+) -> str:
+    """Exchange what the linking screen returned and connect it, refusing a duplicate first.
+
+    Everything that can be refused without the provider is refused before the exchange — the
+    person's right to connect, the ledger accounts chosen, and a link this company already
+    holds — because an exchanged link is billed until it is removed. If connecting still fails
+    after the exchange, the new link is removed at the provider at once, so a refusal leaves
+    nothing billing.
+    """
+    if not accounts:
+        raise FeedAccountUnknown("choose at least one account to connect")
+    if len({account.provider_account_id for account in accounts}) != len(accounts):
+        raise FeedAccountUnknown("a provider account is mapped once")
+    with database.entity_write(entity_id) as write:
+        authorize_own_act(write, principal)
+        authorize(write, Capability.RECORD, principal)
+        for account in accounts:
+            if write.account(account.account_id) is None:
+                raise AccountNotFound(f"no account {account.account_id} in this entity")
+        masks = [account.mask for account in accounts if account.mask]
+        if institution_name and holding_link(
+            write.connection, institution_name=institution_name, masks=masks
+        ):
+            raise FeedAlreadyConnected(
+                "this company already reaches this account; repair it rather than connect again"
+            )
+
+    completed = provider.complete_link(public_token)
+    try:
+        return connect(
+            database,
+            entity_id=entity_id,
+            principal=principal,
+            request_id=request_id,
+            provider_name=provider_name,
+            completed=completed,
+            mappings=[
+                AccountMapping(account.provider_account_id, account.account_id)
+                for account in accounts
+            ],
+            seal=seal,
+        )
+    except LedgerError:
+        try:
+            provider.remove(completed.access_token)
+        except FeedProviderFailed as exc:
+            # The refusal still reaches the person; this says a link may be left billing.
+            _log.warning(
+                "a refused link could not be removed at the provider",
+                extra={"fields": {"entity_id": entity_id, "provider_code": exc.provider_code}},
+            )
+        raise
 
 
 def synchronize(

@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             rest_app(
                 settings,
                 web_root=WEB_ROOT if (WEB_ROOT / "index.html").is_file() else None,
+                feed=feed,
             ),
             host="0.0.0.0",  # noqa: S104
             port=settings.port,

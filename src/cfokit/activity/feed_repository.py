@@ -24,6 +24,7 @@ __all__ = [
     "changed_lines",
     "connection",
     "current_cursor",
+    "holding_link",
     "insert_account",
     "insert_connection",
     "insert_handoff",
@@ -93,6 +94,30 @@ def insert_connection(
             (connection_id, entity_id, sealed),
         )
     return True
+
+
+def holding_link(
+    conn: psycopg.Connection[Any], *, institution_name: str, masks: Sequence[str]
+) -> str | None:
+    """The connection that already reaches one of these accounts at this institution, if any.
+
+    How a duplicate is told before the exchange (ADR-0062 § 3): the provider's own id for a
+    link exists only after it, and exchanging a second link is what the provider bills twice.
+    An account is known by its institution and the last digits the provider shows of it, which
+    is all the linking screen hands back before the exchange.
+    """
+    if not masks:
+        return None
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT c.id FROM feed_connection c"
+            " JOIN feed_account a ON a.connection_id = c.id"
+            " WHERE c.institution_name = %s AND a.mask = ANY(%s)"
+            " ORDER BY c.connected_at LIMIT 1",
+            (institution_name, list(masks)),
+        )
+        row = cur.fetchone()
+    return None if row is None else str(row[0])
 
 
 def insert_account(

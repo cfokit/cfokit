@@ -14,6 +14,7 @@ __all__ = [
     "FeedProviderFailed",
     "FeedSyncUnsettled",
     "FeedTokenUnreadable",
+    "FeedUnavailable",
     "LineOutsidePeriod",
     "StatementDoesNotBalance",
     "StatementInvalid",
@@ -133,3 +134,14 @@ class FeedAccountUnknown(LedgerError):
 
     code = "feed_account_unknown"
     status = 422
+
+
+class FeedUnavailable(LedgerError):
+    """This deployment connects no bank: it names no feed provider (ADR-0062 § 2).
+
+    The routes are served either way, because the published contract does not depend on how a
+    deployment is configured; this is what they answer where uploads remain the only way in.
+    """
+
+    code = "feed_unavailable"
+    status = 501

@@ -21,6 +21,7 @@ from mcp.server import MCPServer
 
 from cfokit.activity import api as activity_api
 from cfokit.activity import mcp as activity_mcp
+from cfokit.activity.config import FeedSettings
 from cfokit.assignment import api as assignment_api
 from cfokit.assignment import mcp as assignment_mcp
 from cfokit.conversations import api as conversations_api
@@ -55,6 +56,7 @@ def rest_app(
     settings: Settings,
     authenticator: Authenticator | None = None,
     web_root: Path | None = None,
+    feed: FeedSettings | None = None,
 ) -> FastAPI:
     """The REST surface: the ledger's routes, plus each module's.
 
@@ -65,8 +67,12 @@ def rest_app(
 
     `web_root` is the web client's static build, served at `/app/` when given (ADR-0049 § 5).
     The image always carries one; a test or a source checkout without a build passes none.
+
+    `feed` is the deployment's bank feed. Its routes are served either way and refuse without
+    one, so the published contract does not depend on configuration (ADR-0062 § 3).
     """
     app = create_app(settings, authenticator=authenticator)
+    app.state.feed = feed.wiring() if feed is not None else None
     app.include_router(imports_api.router)
     app.include_router(assignment_api.router)
     app.include_router(activity_api.router)

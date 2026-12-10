@@ -152,3 +152,14 @@ def test_the_assignment_tools_are_served_and_need_no_configuration() -> None:
         "answer_unresolved_transaction",
     } <= first
     assert first == second
+
+
+def test_the_bank_feed_routes_are_served_without_a_provider() -> None:
+    """ADR-0062 § 3: connecting is a REST call from the connect page. A deployment with no
+    provider serves the routes and refuses them, so the contract does not vary by deployment."""
+    served = routes(rest_app(settings()))
+
+    assert {
+        "/entities/{entity_id}/feed-connections/link-token",
+        "/entities/{entity_id}/feed-connections",
+    } <= served

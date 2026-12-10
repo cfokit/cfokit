@@ -17,9 +17,21 @@ from cfokit.activity.seal import LocalSeal, Seal
 from cfokit.ledger.config import optional_env, require_env
 from cfokit.ledger.errors import ConfigError
 
-__all__ = ["FeedSettings", "load_feed_settings"]
+__all__ = ["FeedSettings", "FeedWiring", "load_feed_settings"]
 
 ProviderName = Literal["none", "replay", "plaid"]
+
+
+@dataclass(frozen=True)
+class FeedWiring:
+    """What a surface needs to connect a bank: the provider, its name, and the seal."""
+
+    provider_name: str
+    provider: Provider
+    seal: Seal
+
+    def __repr__(self) -> str:
+        return f"FeedWiring(provider_name={self.provider_name!r})"
 
 
 @dataclass(frozen=True)
@@ -52,6 +64,14 @@ class FeedSettings:
                 )
             )
         raise ConfigError("this deployment has no bank feed provider")
+
+    def wiring(self) -> FeedWiring | None:
+        """The provider and seal built once for a long-lived surface, or None with no feed."""
+        if not self.enabled:
+            return None
+        return FeedWiring(
+            provider_name=self.provider, provider=self.build_provider(), seal=self.build_seal()
+        )
 
     def build_seal(self) -> Seal:
         if self.token_key is None:

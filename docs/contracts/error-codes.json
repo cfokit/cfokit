@@ -64,6 +64,10 @@
     "error": "FeedTokenUnreadable"
   },
   {
+    "code": "feed_unavailable",
+    "error": "FeedUnavailable"
+  },
+  {
     "code": "file_not_found",
     "error": "FileNotFound"
   },
