@@ -44,6 +44,19 @@ def test_the_bucket_sends_the_headers_the_rest_service_sends() -> None:
         assert f'"{name}: {value}"' in configured, name
 
 
+def test_the_bucket_names_plaid_exactly_when_the_services_run_plaid() -> None:
+    """ADR-0086: Plaid's address is allowed only where the deployment connects banks through
+    Plaid. The CDN and the REST service must agree on that as on everything else, so the bucket
+    names Plaid if and only if the services are configured with FEED_PROVIDER=plaid."""
+    configured = _terraform()
+    runs_plaid = re.search(r'FEED_PROVIDER\s*=\s*"plaid"', configured) is not None
+    bucket = re.search(
+        r'resource "google_compute_backend_bucket" "web".*?\n\}', configured, re.DOTALL
+    )
+    assert bucket
+    assert ("plaid" in bucket.group(0).split("custom_response_headers", 1)[1]) == runs_plaid
+
+
 def test_no_database_role_is_declared() -> None:
     """ADR-0060 § 4: a role's password would be in state. Roles are created out of band."""
     assert "google_sql_user" not in _terraform()

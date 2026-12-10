@@ -128,6 +128,7 @@ nothing cites these but this repository. They are added when something breaks wi
 | [0082](0082-a-quickbooks-online-import-requires-the-aging-reports.md) | A QuickBooks Online file import requires the A/R and A/P Aging Detail reports, and refuses unless they tie | Proposed |
 | [0083](0083-a-quickbooks-online-import-reads-the-api.md) | A QuickBooks Online import is a component that archives the API, with its own skill, and exports as tie-out evidence | Proposed |
 | [0084](0084-cfokit-stays-connected-to-the-source-until-the-import-is-accepted.md) | CFOKit stays connected to the system it imports from until the import is accepted | Proposed |
+| [0086](0086-the-web-client-may-load-plaid-link-from-plaid-s-address.md) | Where a deployment connects banks through Plaid, the web client may load Plaid Link from Plaid's address, and from nowhere else | Accepted |
 
 ## Deferred — decided in principle, waiting on a need
 

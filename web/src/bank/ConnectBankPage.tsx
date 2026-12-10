@@ -5,6 +5,7 @@ import { ActionBar, Button, Card, Notice, Select, TextLink } from "../components
 import { useCompanyName } from "../questions/QuestionsPage";
 import { PersonFrame } from "../settings/PersonFrame";
 import { useStarted } from "../start/state";
+import { openPlaidLink } from "./plaidLink";
 
 /** One account in the company's chart, as `GET /entities/{entity_id}/accounts` lists it. */
 export interface LedgerAccount {
@@ -37,6 +38,11 @@ export interface LinkToken {
   provider: string;
   stand_in?: Linked;
 }
+
+const BANK_SCREEN_FAILED =
+  "Your bank's sign-in screen didn't open, so nothing was connected. Try again in a moment.";
+const UNKNOWN_PROVIDER =
+  "This CFOKit connects to banks in a way this page doesn't know, so nothing was connected.";
 
 /** The choice that leaves a bank account out: never booked, and connectable later. */
 export const LEAVE_OUT = "";
@@ -71,7 +77,8 @@ function accounts(count: number): string {
  *
  * With the replay provider, the stand-in the server hands over replaces the bank's own screen and
  * completes at once (ADR-0062 § 2). With Plaid, its screen loads from Plaid's own address, which
- * this client's content policy does not yet allow (ADR-0049 § 6), so the page says so.
+ * the content policy allows only on a deployment that runs Plaid (ADR-0086). Closing it returns
+ * the person to the start, with nothing connected.
  */
 export function ConnectBankPage({ entityId }: { entityId: string }) {
   const api = useApi();
@@ -88,17 +95,25 @@ export function ConnectBankPage({ entityId }: { entityId: string }) {
       const token = await api.post<LinkToken>(`${at}/feed-connections/link-token`, {});
       if (token.stand_in !== undefined) {
         setScreen({ at: "choose", linked: token.stand_in });
+      } else if (token.provider === "plaid") {
+        await openBank(token.link_token);
       } else {
-        setScreen({
-          at: "unavailable",
-          message:
-            "Your bank's sign-in screen can't open in CFOKit yet, so a bank can't be connected " +
-            "here today. Nothing was connected.",
-        });
+        setScreen({ at: "unavailable", message: UNKNOWN_PROVIDER });
       }
     } catch (error) {
       setScreen({ at: "unavailable", message: refusal(error) });
     }
+  }
+
+  async function openBank(linkToken: string) {
+    let linked: Linked | null;
+    try {
+      linked = await openPlaidLink(linkToken);
+    } catch {
+      setScreen({ at: "unavailable", message: BANK_SCREEN_FAILED });
+      return;
+    }
+    setScreen(linked === null ? { at: "intro" } : { at: "choose", linked });
   }
 
   return (

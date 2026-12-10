@@ -69,7 +69,8 @@ def rest_app(
     The image always carries one; a test or a source checkout without a build passes none.
 
     `feed` is the deployment's bank feed. Its routes are served either way and refuse without
-    one, so the published contract does not depend on configuration (ADR-0062 § 3).
+    one, so the published contract does not depend on configuration (ADR-0062 § 3). With Plaid,
+    the client may load Plaid Link from Plaid's own address, and only then (ADR-0086).
     """
     app = create_app(settings, authenticator=authenticator)
     app.state.feed = feed.wiring() if feed is not None else None
@@ -79,6 +80,10 @@ def rest_app(
     app.include_router(conversations_api.router)
     if web_root is not None:
         mount_web_client(
-            app, web_root, settings.auth_issuer_url, settings.agent_public_base_url
+            app,
+            web_root,
+            settings.auth_issuer_url,
+            settings.agent_public_base_url,
+            plaid_api_url=None if feed is None else feed.plaid_api_url,
         )
     return app

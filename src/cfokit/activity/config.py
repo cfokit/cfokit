@@ -51,6 +51,13 @@ class FeedSettings:
     def enabled(self) -> bool:
         return self.provider != "none"
 
+    @property
+    def plaid_api_url(self) -> str | None:
+        """Plaid's API for this deployment, when it connects banks through Plaid; else None."""
+        if self.provider != "plaid" or self.plaid_environment is None:
+            return None
+        return BASE_URLS[self.plaid_environment]
+
     def build_provider(self) -> Provider:
         if self.provider == "replay":
             return replay_provider()

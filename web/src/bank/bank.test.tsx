@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import axe from "axe-core";
 import { StartedProvider } from "../start/state";
 import { ConnectBankPage, kind, landingAccounts, type LedgerAccount } from "./ConnectBankPage";
+import { LINK_SCRIPT } from "./plaidLink";
 
 // The connect bank page (ADR-0062 § 3), with the API and the router stood in for. What the API
 // returns is a stand-in: the stand-in link carries the replay's script of Plaid's documented
@@ -198,20 +199,112 @@ test("an account already connected is refused, and the page says nothing was con
   });
 });
 
-test("with Plaid itself, the page says its screen can't open here yet, and connects nothing", async () => {
-  answers["/link-token"] = {
-    status: 200,
-    body: {
-      link_token: "link-sandbox-1",
-      expires_at: "2026-12-10T14:00:00+00:00",
-      provider: "plaid",
-    },
+const PLAID_TOKEN = {
+  status: 200,
+  body: {
+    link_token: "link-sandbox-1",
+    expires_at: "2026-12-10T14:00:00+00:00",
+    provider: "plaid",
+  },
+};
+
+interface FakeLink {
+  token: string;
+  onSuccess: (publicToken: string, metadata: unknown) => void;
+  onExit: (error: unknown, metadata: unknown) => void;
+}
+
+/** Plaid's global as Plaid documents it, recording what the page asks of it. */
+function fakePlaid() {
+  const opened: FakeLink[] = [];
+  const plaid = {
+    create: (config: FakeLink) => ({
+      open: () => opened.push(config),
+      destroy: vi.fn(),
+    }),
   };
+  return { plaid, opened };
+}
+
+function linkScripts(): HTMLScriptElement[] {
+  return Array.from(document.querySelectorAll<HTMLScriptElement>("script")).filter(
+    (s) => s.src === LINK_SCRIPT,
+  );
+}
+
+afterEach(() => {
+  delete window.Plaid;
+  linkScripts().forEach((s) => s.remove());
+});
+
+test("with the replay, nothing is fetched from Plaid", async () => {
   page();
 
   fireEvent.click(await screen.findByRole("button", { name: "Choose your bank" }));
 
-  expect(await screen.findByText(/sign-in screen can't open in CFOKit yet/)).toBeTruthy();
+  expect(await screen.findByText("Replay Checking")).toBeTruthy();
+  expect(linkScripts()).toHaveLength(0);
+});
+
+test("with Plaid, the page loads Link from Plaid's address and connects what it shares", async () => {
+  answers["/link-token"] = PLAID_TOKEN;
+  const { plaid, opened } = fakePlaid();
+  page();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Choose your bank" }));
+
+  await waitFor(() => expect(linkScripts()).toHaveLength(1));
+  expect(LINK_SCRIPT).toBe("https://cdn.plaid.com/link/v2/stable/link-initialize.js");
+  window.Plaid = plaid;
+  linkScripts()[0]?.dispatchEvent(new Event("load"));
+
+  await waitFor(() => expect(opened).toHaveLength(1));
+  expect(opened[0]?.token).toBe("link-sandbox-1");
+  opened[0]?.onSuccess("public-sandbox-1", {
+    institution: { name: "First Platypus Bank", institution_id: "ins_109508" },
+    accounts: [{ id: "plaid-checking", name: "Plaid Checking", mask: "0000", subtype: "checking" }],
+  });
+
+  const row = await screen.findByRole("group", { name: /Plaid Checking/ });
+  fireEvent.change(within(row).getByLabelText("Lands in"), { target: { value: "a-bank" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect 1 account" }));
+
+  await waitFor(() =>
+    expect(requests.find((r) => r.path.endsWith("/feed-connections"))?.body).toEqual({
+      public_token: "public-sandbox-1",
+      institution_name: "First Platypus Bank",
+      accounts: [{ provider_account_id: "plaid-checking", mask: "0000", account_id: "a-bank" }],
+    }),
+  );
+});
+
+test("closing Plaid's screen goes back to the start and connects nothing", async () => {
+  answers["/link-token"] = PLAID_TOKEN;
+  const { plaid, opened } = fakePlaid();
+  window.Plaid = plaid;
+  page();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Choose your bank" }));
+  await waitFor(() => expect(opened).toHaveLength(1));
+  opened[0]?.onExit(null, {});
+
+  expect(await screen.findByRole("button", { name: "Choose your bank" })).toBeTruthy();
+  expect(requests.some((r) => r.path.endsWith("/feed-connections"))).toBe(false);
+});
+
+test("if Plaid's screen fails, the page says so and connects nothing", async () => {
+  answers["/link-token"] = PLAID_TOKEN;
+  const { plaid, opened } = fakePlaid();
+  window.Plaid = plaid;
+  page();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Choose your bank" }));
+  await waitFor(() => expect(opened).toHaveLength(1));
+  opened[0]?.onExit({ error_code: "INTERNAL_SERVER_ERROR" }, {});
+
+  expect(
+    await screen.findByText(/sign-in screen didn't open, so nothing was connected/),
+  ).toBeTruthy();
   expect(requests.some((r) => r.path.endsWith("/feed-connections"))).toBe(false);
 });
 
