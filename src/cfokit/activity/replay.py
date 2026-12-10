@@ -33,6 +33,7 @@ __all__ = [
     "ReplayTransport",
     "Step",
     "replay_provider",
+    "stand_in_link",
 ]
 
 REFERENCE = "https://plaid.com/docs/api/"
@@ -339,6 +340,29 @@ STEPS: dict[str, Step] = {
         ),
     )
 }
+
+
+def stand_in_link() -> dict[str, Any]:
+    """What the web client's stand-in for Plaid Link reports when the person finishes it.
+
+    Plaid Link's `onSuccess` gives the public token and, in its metadata, the institution and
+    each account's id, name, mask and subtype
+    (https://plaid.com/docs/link/web/#onsuccess). The stand-in completes without a bank
+    (ADR-0062 § 2), so the server hands it this replay's own answer to report back.
+    """
+    return {
+        "public_token": PUBLIC_TOKEN,
+        "institution_name": INSTITUTION,
+        "accounts": [
+            {
+                "id": account["account_id"],
+                "name": account["name"],
+                "mask": account["mask"],
+                "subtype": account["subtype"],
+            }
+            for account in json.loads(_ACCOUNTS)
+        ],
+    }
 
 
 def replay_provider(transport: ReplayTransport | None = None) -> PlaidProvider:

@@ -21,7 +21,7 @@ from mcp.server.auth.provider import AccessToken
 
 from cfokit.ledger.config import Settings
 from cfokit.ledger.repository.unit_of_work import Database
-from cfokit.ledger.service.administration import create_entity
+from cfokit.ledger.service.administration import create_account, create_entity
 from cfokit.ledger.service.principal import ActorClass, Principal
 from cfokit.server import mcp_server, rest_app
 
@@ -163,3 +163,89 @@ async def test_the_agent_names_the_company_over_mcp(
     refused = await call(STRANGER)
     assert refused["ok"] is False
     assert refused["code"] == "not_authorized"
+
+
+# --- the chart of accounts ----------------------------------------------------------------
+
+
+def test_the_owner_lists_every_account_including_those_holding_nothing(
+    app_dsn: str, database: Database, books: tuple[str, dict[str, Any]]
+) -> None:
+    """The chart as this test built it, balances or none: connecting a bank lands its activity
+    on an account that holds nothing yet, so a list of balances alone cannot offer it."""
+    entity_id = books[0]
+    bank = create_account(
+        database,
+        entity_id=entity_id,
+        principal=OWNER,
+        request_id="entity-read-test",
+        code="1000",
+        name="Bank",
+        account_type="asset",
+    )
+    operating = create_account(
+        database,
+        entity_id=entity_id,
+        principal=OWNER,
+        request_id="entity-read-test",
+        code="1010",
+        name="Operating",
+        account_type="asset",
+        parent_id=bank,
+    )
+    card = create_account(
+        database,
+        entity_id=entity_id,
+        principal=OWNER,
+        request_id="entity-read-test",
+        code="2100",
+        name="Card",
+        account_type="liability",
+    )
+
+    read = rest(app_dsn, OWNER).get(f"/entities/{entity_id}/accounts")
+
+    assert read.status_code == 200, read.text
+    assert read.json()["accounts"] == [
+        {
+            "account_id": bank,
+            "code": "1000",
+            "name": "Bank",
+            "account_type": "asset",
+            "parent_code": None,
+        },
+        {
+            "account_id": card,
+            "code": "2100",
+            "name": "Card",
+            "account_type": "liability",
+            "parent_code": None,
+        },
+        {
+            "account_id": operating,
+            "code": "1010",
+            "name": "Operating",
+            "account_type": "asset",
+            "parent_code": "1000",
+        },
+    ]
+
+
+def test_a_caller_holding_no_role_lists_no_accounts(
+    app_dsn: str, database: Database, books: tuple[str, dict[str, Any]]
+) -> None:
+    create_account(
+        database,
+        entity_id=books[0],
+        principal=OWNER,
+        request_id="entity-read-test",
+        code="1000",
+        name="Bank",
+        account_type="asset",
+    )
+
+    refused = rest(app_dsn, STRANGER).get(f"/entities/{books[0]}/accounts")
+
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "not_authorized"
+    assert "Bank" not in refused.text

@@ -33,6 +33,8 @@ from cfokit.ledger.api.models import (
     AccountCreatedResponse,
     AccountDetailResponse,
     AccountEntryModel,
+    AccountModel,
+    AccountsResponse,
     AgentConnectionModel,
     AgentConnectionsResponse,
     BalanceSheetResponse,
@@ -122,7 +124,12 @@ from cfokit.ledger.service.notifications import dismiss, open_notifications
 from cfokit.ledger.service.opening import CarriedBalance, open_balances
 from cfokit.ledger.service.periods import close_period, reopen_period
 from cfokit.ledger.service.principal import Principal
-from cfokit.ledger.service.read import list_entities, read_entity, read_transaction
+from cfokit.ledger.service.read import (
+    list_accounts,
+    list_entities,
+    read_entity,
+    read_transaction,
+)
 from cfokit.ledger.service.readiness import check_readiness
 from cfokit.ledger.service.receivables import obligation_detail, outstanding_obligations
 from cfokit.ledger.service.reports import (
@@ -625,6 +632,36 @@ def create_app(settings: Settings, authenticator: Authenticator | None = None) -
             principal=acting,
             request_id=request_id or f"req-{uuid.uuid4().hex}",
             grant_id=grant_id,
+        )
+
+    @app.get(
+        "/entities/{entity_id}/accounts",
+        tags=["administration"],
+        summary="List the chart of accounts",
+        responses=ERRORS,
+    )
+    def accounts(
+        entity_id: Annotated[str, Path()],
+        acting: Annotated[Principal, Depends(get_principal)],
+        database: Annotated[Database, Depends(get_database)],
+    ) -> AccountsResponse:
+        """Every account, with or without a balance, parents before children, in code order.
+
+        The trial balance lists only accounts holding a balance; choosing where something lands,
+        as connecting a bank does, needs the empty ones too. Needs a role in the entity, like
+        reading its books (`IAM-01`).
+        """
+        return AccountsResponse(
+            accounts=[
+                AccountModel(
+                    account_id=found.account_id,
+                    code=found.code,
+                    name=found.name,
+                    account_type=found.account_type,
+                    parent_code=found.parent_code,
+                )
+                for found in list_accounts(database, entity_id=entity_id, principal=acting)
+            ]
         )
 
     @app.post(

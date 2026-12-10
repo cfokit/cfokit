@@ -19,6 +19,7 @@ from cfokit.activity import Statement, StatementLine, source_ref
 from cfokit.activity.config import FeedWiring
 from cfokit.activity.errors import FeedUnavailable
 from cfokit.activity.feed_service import LinkedAccount, begin_link, finish_link
+from cfokit.activity.replay import stand_in_link
 from cfokit.activity.service import Recorded, record_statement, statement_agreement
 from cfokit.ledger.api import ERRORS, get_database, get_principal
 from cfokit.ledger.api.models import Money
@@ -199,11 +200,21 @@ def create_feed_link_token(
 ) -> dict[str, Any]:
     """`BKP-01`. Only for a person who may connect this company's bank, acting for themselves:
     a bank goes where its owner says, so an agent is refused. The token opens the provider's
-    screen and nothing else; the bank's credentials go to the provider and never here."""
+    screen and nothing else; the bank's credentials go to the provider and never here.
+
+    `provider` says which linking screen to open. With the replay, which reaches no bank and
+    runs only on a loopback address, `stand_in` is what that screen reports when finished."""
     started = begin_link(
         database, entity_id=entity_id, principal=principal, provider=feed.provider
     )
-    return {"link_token": started.link_token, "expires_at": started.expires_at.isoformat()}
+    answer: dict[str, Any] = {
+        "link_token": started.link_token,
+        "expires_at": started.expires_at.isoformat(),
+        "provider": feed.provider_name,
+    }
+    if feed.provider_name == "replay":
+        answer["stand_in"] = stand_in_link()
+    return answer
 
 
 @router.post(

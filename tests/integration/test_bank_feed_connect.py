@@ -136,6 +136,49 @@ def test_a_person_who_may_connect_gets_a_link_token(
     assert transport.calls == ["/link/token/create"]
 
 
+def test_the_replay_says_so_and_hands_the_stand_in_its_own_answer(
+    client: TestClient, entity: str
+) -> None:
+    """ADR-0062 § 2: with the replay, a stand-in replaces Plaid Link and completes without a
+    bank. What it reports is the replay's script of Plaid's documented accounts: checking ending
+    0000 and a card ending 0001, behind the replay's own public token."""
+    answered = client.post(f"/entities/{entity}/feed-connections/link-token").json()
+
+    assert answered["provider"] == "replay"
+    stand_in = answered["stand_in"]
+    assert stand_in["public_token"] == PUBLIC_TOKEN
+    assert stand_in["institution_name"] == INSTITUTION
+    assert [(a["id"], a["mask"]) for a in stand_in["accounts"]] == [
+        (CHECKING, "0000"),
+        (CARD, "0001"),
+    ]
+
+
+def test_what_the_stand_in_reports_finishes_a_link(
+    client: TestClient, entity: str, chart: dict[str, str]
+) -> None:
+    """The web client sends back what the stand-in reported, as it would Plaid Link's."""
+    stand_in = client.post(f"/entities/{entity}/feed-connections/link-token").json()["stand_in"]
+    card = next(a for a in stand_in["accounts"] if a["id"] == CARD)
+
+    answered = client.post(
+        f"/entities/{entity}/feed-connections",
+        json={
+            "public_token": stand_in["public_token"],
+            "institution_name": stand_in["institution_name"],
+            "accounts": [
+                {
+                    "provider_account_id": card["id"],
+                    "mask": card["mask"],
+                    "account_id": chart["Card"],
+                }
+            ],
+        },
+    )
+
+    assert answered.status_code == 201, answered.text
+
+
 def test_an_agent_gets_no_link_token_and_the_provider_is_never_asked(
     settings: Settings, entity: str, transport: ReplayTransport
 ) -> None:
