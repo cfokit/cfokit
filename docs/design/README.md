@@ -113,6 +113,9 @@ live in its code and are published into this system from there.
   underlined. One primary button per screen; below `bp-tablet` it spans the bottom action bar.
 - **Input.** `surface` fill, `control-border` hairline, `radius-sm`, `label` above and `caption`
   help below. An error puts `danger` on the border and a sentence below, not a color alone.
+- **Select.** The browser's own control, styled as an input: `surface` fill, `control-border`
+  hairline, `radius-sm`, `label` above and `caption` help below. Choosing nothing is an option
+  in words, never an empty row.
 - **Drop zone.** `sunken` fill, dashed `control-border`, `radius-md`, one sentence and a
   "Choose file" button. While a file is over it: `accent` border. On touch devices there is
   nothing to drop: the zone is the "Choose file" button, which opens the device's file picker.

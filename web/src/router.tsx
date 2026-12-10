@@ -7,6 +7,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { AgentPage } from "./agents/AgentPage";
+import { ConnectBankPage } from "./bank/ConnectBankPage";
 import { SignedIn } from "./auth/SignedIn";
 import { SignInReturn } from "./auth/SignInReturn";
 import { QuestionsPage } from "./questions/QuestionsPage";
@@ -102,6 +103,20 @@ const questions = createRoute({
     return (
       <SignedIn>
         <QuestionsPage entityId={entityId} />
+      </SignedIn>
+    );
+  },
+});
+
+// Connecting the company's bank (ADR-0062 § 3): the page names the company before the bank opens.
+const connectBank = createRoute({
+  getParentRoute: () => root,
+  path: "/companies/$entityId/connect-bank",
+  component: function ConnectBank() {
+    const { entityId } = connectBank.useParams();
+    return (
+      <SignedIn>
+        <ConnectBankPage entityId={entityId} />
       </SignedIn>
     );
   },
@@ -206,6 +221,7 @@ export const router = createRouter({
     connect,
     ask,
     questions,
+    connectBank,
     chat,
     conversation,
     settings,

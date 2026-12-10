@@ -12,6 +12,7 @@ import {
   MoneyTable,
   Notice,
   Progress,
+  Select,
   StepIndicator,
   TextField,
   TextLink,
@@ -112,6 +113,32 @@ export function Gallery() {
                 inputMode="decimal"
                 defaultValue="12,50.00"
                 error="This isn't an amount. Enter it as 1250.00."
+              />
+            </div>
+          </Card>
+        </Section>
+
+        <Section title="Selects">
+          <Card title="Replay Checking ••0000">
+            <div className="flex max-w-reading-max flex-col gap-6">
+              <Select
+                label="Lands in"
+                defaultValue="1000"
+                options={[
+                  { value: "1000", label: "1000 Operating checking" },
+                  { value: "2100", label: "2100 Company card" },
+                  { value: "none", label: "Don't bring in" },
+                ]}
+              />
+              <Select
+                label="Lands in"
+                defaultValue="2100"
+                error="A card can't land in a bank account. Choose the card's account."
+                options={[
+                  { value: "1000", label: "1000 Operating checking" },
+                  { value: "2100", label: "2100 Company card" },
+                  { value: "none", label: "Don't bring in" },
+                ]}
               />
             </div>
           </Card>
