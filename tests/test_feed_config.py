@@ -32,6 +32,7 @@ def _clean(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "FEED_PROVIDER",
         "FEED_TOKEN_KEY",
+        "FEED_TOKEN_KMS_KEY",
         "PLAID_ENV",
         "PLAID_CLIENT_ID",
         "PLAID_SECRET",

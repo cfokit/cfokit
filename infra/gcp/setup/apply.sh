@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything else: the services, the migration job, the load balancer and the web bucket.
+# Everything else: the services, the migration and work jobs, the load balancer and the web bucket.
 # The services start from the `latest` images setup/images.sh pushed.
 # shellcheck source=env.sh
 . "$(dirname "$0")/env.sh"
@@ -24,3 +24,13 @@ done
 step "Services, load balancer, web bucket"
 tf apply -input=false -auto-approve
 done_ "applied"
+
+# A job OpenTofu has just created runs the `latest` image, which may be far older than the
+# services. The work job runs what the REST service runs (ADR-0061 § 3), so it starts on that.
+image=$(gcloud run services describe cfokit-rest --region "$CFOKIT_REGION" \
+  --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)
+if [ -n "$image" ]; then
+  step "The work job runs the REST service's image"
+  gcloud run jobs update cfokit-work --region "$CFOKIT_REGION" --image "$image" --quiet >/dev/null
+  done_ "${image##*/}"
+fi

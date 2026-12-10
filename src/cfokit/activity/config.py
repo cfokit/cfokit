@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from cfokit.activity.feed import Provider, replay_allowed
+from cfokit.activity.kms import KmsSeal
 from cfokit.activity.plaid import BASE_URLS, HttpsTransport, PlaidProvider
 from cfokit.activity.replay import replay_provider
 from cfokit.activity.seal import LocalSeal, Seal
@@ -40,6 +41,7 @@ class FeedSettings:
 
     provider: ProviderName
     token_key: str | None = None
+    token_kms_key: str | None = None
     plaid_environment: str | None = None
     plaid_client_id: str | None = None
     plaid_secret: str | None = None
@@ -81,9 +83,12 @@ class FeedSettings:
         )
 
     def build_seal(self) -> Seal:
-        if self.token_key is None:
-            raise ConfigError("FEED_TOKEN_KEY is not set")
+        """Cloud KMS where the deployment names a key there, else the local key (ADR-0062)."""
         try:
+            if self.token_kms_key is not None:
+                return KmsSeal(self.token_kms_key)
+            if self.token_key is None:
+                raise ConfigError("FEED_TOKEN_KEY or FEED_TOKEN_KMS_KEY is not set")
             return LocalSeal.from_base64(self.token_key)
         except ValueError as exc:
             raise ConfigError(str(exc)) from None
@@ -107,14 +112,14 @@ def load_feed_settings(public_base_url: str) -> FeedSettings:
             raise ConfigError(
                 "FEED_PROVIDER=replay runs only where PUBLIC_BASE_URL is a loopback address"
             )
-        settings = FeedSettings(provider="replay", token_key=require_env("FEED_TOKEN_KEY"))
+        settings = FeedSettings(provider="replay", **_sealing())
     else:
         environment = require_env("PLAID_ENV")
         if environment not in BASE_URLS:
             raise ConfigError("PLAID_ENV is sandbox or production")
         settings = FeedSettings(
             provider="plaid",
-            token_key=require_env("FEED_TOKEN_KEY"),
+            **_sealing(),
             plaid_environment=environment,
             plaid_client_id=require_env("PLAID_CLIENT_ID"),
             plaid_secret=require_env("PLAID_SECRET"),
@@ -122,3 +127,14 @@ def load_feed_settings(public_base_url: str) -> FeedSettings:
     # A key that cannot seal is found at start, not at the first connection.
     settings.build_seal()
     return settings
+
+
+def _sealing() -> dict[str, str | None]:
+    """Exactly one key seals the credential: a Cloud KMS key's name, or a local key."""
+    kms_key = optional_env("FEED_TOKEN_KMS_KEY", "") or None
+    local_key = optional_env("FEED_TOKEN_KEY", "") or None
+    if kms_key is not None and local_key is not None:
+        raise ConfigError("set FEED_TOKEN_KMS_KEY or FEED_TOKEN_KEY, not both")
+    if kms_key is None and local_key is None:
+        raise ConfigError("FEED_TOKEN_KEY or FEED_TOKEN_KMS_KEY is not set")
+    return {"token_key": local_key, "token_kms_key": kms_key}

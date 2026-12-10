@@ -79,3 +79,24 @@ variable "backup_location" {
   type        = string
   default     = "us"
 }
+
+variable "plaid_environment" {
+  description = <<-EOT
+    The Plaid environment the bank feed connects through: "sandbox" or "production". Empty, the
+    default, runs no bank feed and names no Plaid address anywhere (ADR-0062 § 2, ADR-0086).
+    Plaid's secret for this environment is the plaid-secret container, populated out of band.
+  EOT
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "sandbox", "production"], var.plaid_environment)
+    error_message = "plaid_environment is \"\", \"sandbox\" or \"production\"."
+  }
+}
+
+variable "plaid_client_id" {
+  description = "Plaid's client id: an identifier, not a secret. Needed when plaid_environment is set."
+  type        = string
+  default     = ""
+}

@@ -54,11 +54,10 @@ resource "google_compute_backend_bucket" "web" {
   }
 
   # The same headers the REST service sends for /app/, from one source: security_headers() in
-  # src/cfokit/server/web.py. tests/test_gcp_infrastructure.py asserts they agree. This
-  # deployment runs no bank feed, so Plaid is not named here; the change that sets
-  # FEED_PROVIDER=plaid on the services adds Plaid's script, frame and API here too (ADR-0086).
+  # src/cfokit/server/web.py. tests/test_gcp_infrastructure.py asserts they agree. Plaid's
+  # script, screen and API are named only where the services run a Plaid feed (ADR-0086).
   custom_response_headers = [
-    "Content-Security-Policy: default-src 'self'; connect-src 'self' ${local.issuer_origin} https://${local.agent_host}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+    "Content-Security-Policy: default-src 'self'${local.plaid_link}; connect-src 'self' ${local.issuer_origin} https://${local.agent_host}${local.plaid_api}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
     "X-Content-Type-Options: nosniff",
     "Referrer-Policy: same-origin",
     local.hsts,
@@ -75,6 +74,11 @@ locals {
   # so nothing on the path can strip TLS from a later visit. Set where TLS ends, at the load
   # balancer, not in the application, which a laptop serves over plain HTTP on localhost.
   hsts = "Strict-Transport-Security: max-age=31536000; includeSubDomains"
+
+  # ADR-0086: Plaid Link's one script, its screen, and Plaid's API for this environment, in the
+  # web client's CSP, exactly where run.tf gives the REST service a Plaid feed; empty elsewhere.
+  plaid_link = local.feed_on ? "; script-src 'self' https://cdn.plaid.com/link/v2/stable/link-initialize.js; frame-src https://cdn.plaid.com" : ""
+  plaid_api  = local.feed_on ? " https://${var.plaid_environment}.plaid.com" : ""
 
   run_backends = {
     rest     = google_cloud_run_v2_service.api["rest"].name

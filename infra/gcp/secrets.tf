@@ -12,6 +12,7 @@ locals {
     "keycloak-admin-password" = "The issuer's first administrator's password."
     "agent-client-secret"     = "CFOKit's agent's client secret at the issuer, read by both."
     "anthropic-api-key"       = "The agent's inference credential."
+    "plaid-secret"            = "Plaid's secret for var.plaid_environment, read by the REST service and the worker."
   }
 }
 
@@ -57,4 +58,29 @@ resource "google_secret_manager_secret" "this" {
   }
 
   depends_on = [google_project_service.this, google_kms_crypto_key_iam_member.secrets]
+}
+
+# Each bank connection's Plaid token is sealed with this key before it is stored, bound to the
+# company and connection it belongs to (ADR-0062 § 6). The REST service, which faces the internet,
+# may only encrypt with it; the worker, which syncs, may only decrypt. So a compromised service
+# cannot read back a token it sealed, and the key never leaves KMS. Kept whether or not a feed
+# runs: losing it would mean every bank linked again.
+resource "google_kms_crypto_key" "feed_tokens" {
+  name            = "feed-tokens"
+  key_ring        = google_kms_key_ring.data.id
+  rotation_period = "7776000s" # 90 days; older versions stay to decrypt what they encrypted
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "feed_tokens" {
+  for_each = {
+    seal = { role = "roles/cloudkms.cryptoKeyEncrypter", member = google_service_account.service.member }
+    open = { role = "roles/cloudkms.cryptoKeyDecrypter", member = google_service_account.work.member }
+  }
+  crypto_key_id = google_kms_crypto_key.feed_tokens.id
+  role          = each.value.role
+  member        = each.value.member
 }

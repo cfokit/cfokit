@@ -11,6 +11,7 @@ __all__ = [
     "FeedAccountUnknown",
     "FeedAlreadyConnected",
     "FeedConnectionNotFound",
+    "FeedKeyUnavailable",
     "FeedProviderFailed",
     "FeedSyncUnsettled",
     "FeedTokenUnreadable",
@@ -109,6 +110,19 @@ class FeedTokenUnreadable(LedgerError):
 
     code = "feed_token_unreadable"
     status = 500
+
+
+class FeedKeyUnavailable(LedgerError):
+    """The key that seals feed credentials could not be used just now.
+
+    On GCP the key is in Cloud KMS, reached over HTTPS with the process's own identity
+    (ADR-0062 § 6); this is that service unreachable, or refusing this process. Nothing was
+    sealed or opened, and the request can be tried again. Distinct from a credential that does
+    not open, which no retry fixes.
+    """
+
+    code = "feed_key_unavailable"
+    status = 503
 
 
 class FeedConnectionNotFound(LedgerError):
