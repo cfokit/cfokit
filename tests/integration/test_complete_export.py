@@ -51,6 +51,7 @@ NOT_ENTITY_HELD = {
     "role_privilege",  # same
     "schema_migration",  # the database's own state; the manifest names its version instead
     "idempotency_key",  # a replay cache with its own lifetime, not part of the books
+    "feed_token",  # a sealed bank credential, opened only by this deployment's key (ADR-0062)
 }
 
 

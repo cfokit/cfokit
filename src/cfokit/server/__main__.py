@@ -20,6 +20,7 @@ from pathlib import Path
 
 import uvicorn
 
+from cfokit.activity.config import load_feed_settings
 from cfokit.ledger.config import load_settings
 from cfokit.ledger.errors import LedgerError
 from cfokit.server import mcp_server, rest_app
@@ -58,17 +59,21 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
 
     settings = load_settings()
+    # Every entrypoint, not only the worker: a replay provider on a reachable address is refused
+    # before anything is served (ADR-0062 § 2).
+    feed = load_feed_settings(settings.public_base_url)
     logging.getLogger("cfokit.server").info(
         f"starting {args[0]} service",
         extra={
             "fields": {
                 "port": settings.port,
+                "feed_provider": feed.provider,
             }
         },
     )
 
     if args[0] == "work":
-        return work(settings, once=args[1:] == ["--once"])
+        return work(settings, once=args[1:] == ["--once"], feed=feed)
 
     # Binding all interfaces is correct inside a container; the platform controls ingress.
     # TLS only when given a certificate: a local stack serves HTTPS itself, while a deployment
@@ -78,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             rest_app(
                 settings,
                 web_root=WEB_ROOT if (WEB_ROOT / "index.html").is_file() else None,
+                feed=feed,
             ),
             host="0.0.0.0",  # noqa: S104
             port=settings.port,

@@ -6,16 +6,19 @@ what is under test is how the files are handed out, not how they were made.
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from cfokit.activity.config import FeedSettings
 from cfokit.ledger.config import Settings
 from cfokit.server import rest_app
-from cfokit.server.web import security_headers
+from cfokit.server.web import PLAID_LINK_SCRIPT, security_headers
 
 INDEX = "<!doctype html><title>CFOKit</title>"
+KEY = base64.b64encode(bytes(32)).decode()
 SCRIPT = "console.log('client')"
 
 
@@ -100,6 +103,62 @@ def test_the_page_may_also_connect_to_cfokit_s_agent_where_one_runs() -> None:
         d.strip().split(" ", 1) for d in headers["Content-Security-Policy"].split(";")
     )
     assert directives["connect-src"] == "'self' http://localhost:8180 https://localhost:8082"
+
+
+def directives_of(csp: str) -> dict[str, str]:
+    return dict(d.strip().split(" ", 1) for d in csp.split(";"))
+
+
+def test_without_plaid_the_page_names_no_other_source_of_script_or_frame(
+    client: TestClient,
+) -> None:
+    """ADR-0086: Plaid's address appears only where the deployment connects banks through
+    Plaid. Everywhere else, script and frame fall back to default-src 'self'."""
+    csp = client.get("/app/").headers["content-security-policy"]
+    assert "plaid" not in csp
+    assert "script-src" not in directives_of(csp)
+    assert "frame-src" not in directives_of(csp)
+
+
+def test_with_plaid_the_page_may_load_link_and_call_plaid_s_api_and_nothing_more() -> None:
+    """ADR-0086: Plaid Link loads its one script from Plaid's address, opens its own frame, and
+    calls the API of the deployment's Plaid environment. Nothing is inline, nothing else is
+    allowed, and every other directive is as ADR-0049 § 6 has it."""
+    headers = security_headers(
+        "http://localhost:8180/realms/cfokit", None, "https://sandbox.plaid.com"
+    )
+    directives = directives_of(headers["Content-Security-Policy"])
+    assert directives["script-src"] == f"'self' {PLAID_LINK_SCRIPT}"
+    assert PLAID_LINK_SCRIPT == "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
+    assert directives["frame-src"] == "https://cdn.plaid.com"
+    assert directives["connect-src"] == "'self' http://localhost:8180 https://sandbox.plaid.com"
+    assert directives["default-src"] == "'self'"
+    assert directives["frame-ancestors"] == "'none'"
+    assert "unsafe" not in headers["Content-Security-Policy"]
+
+
+def test_a_deployment_on_plaid_serves_the_client_with_plaid_allowed(build: Path) -> None:
+    """ADR-0086: the composition passes the configured Plaid environment's API, and only it."""
+    feed = FeedSettings(
+        provider="plaid",
+        token_key=KEY,
+        plaid_environment="production",
+        plaid_client_id="client",
+        plaid_secret="secret",  # noqa: S106 - a placeholder; the test calls no API
+    )
+    client = TestClient(rest_app(settings(), web_root=build, feed=feed), follow_redirects=False)
+    directives = directives_of(client.get("/app/").headers["content-security-policy"])
+    assert directives["connect-src"] == (
+        "'self' http://localhost:8180 https://production.plaid.com"
+    )
+    assert directives["frame-src"] == "https://cdn.plaid.com"
+
+
+def test_a_replayed_feed_allows_no_bank_s_screen(build: Path) -> None:
+    """ADR-0086: the replay has no screen to load, so it changes nothing about the page."""
+    feed = FeedSettings(provider="replay", token_key=KEY)
+    client = TestClient(rest_app(settings(), web_root=build, feed=feed), follow_redirects=False)
+    assert "plaid" not in client.get("/app/").headers["content-security-policy"]
 
 
 def test_hashed_assets_are_immutable_and_the_index_revalidates(client: TestClient) -> None:

@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
-__all__ = ["mount_web_client", "security_headers"]
+__all__ = ["PLAID_LINK_SCRIPT", "mount_web_client", "security_headers"]
 
 PREFIX = "/app"
 
@@ -29,13 +29,27 @@ PREFIX = "/app"
 # in fetches the issuer's metadata and exchanges a code at its token endpoint, and the chat
 # window streams a turn from CFOKit's agent at its own address (ADR-0075 § 1), so the page may
 # connect to those two origins and nowhere else.
-def security_headers(issuer_url: str, agent_url: str | None = None) -> dict[str, str]:
-    """The headers for every response under ``/app/``, given the issuer it signs in with and,
-    where the deployment runs one, CFOKit's agent."""
+#
+# A deployment that connects banks through Plaid adds Plaid Link, which Plaid requires be loaded
+# from its own address and never bundled: its one script, its frame, and the API it calls for
+# the deployment's Plaid environment (ADR-0086). No other deployment names Plaid at all.
+PLAID_LINK_SCRIPT = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
+PLAID_LINK_FRAME = "https://cdn.plaid.com"
+
+
+def security_headers(
+    issuer_url: str, agent_url: str | None = None, plaid_api_url: str | None = None
+) -> dict[str, str]:
+    """The headers for every response under ``/app/``, given the issuer it signs in with, and,
+    where the deployment runs them, CFOKit's agent and Plaid's API."""
     origins = [_origin(issuer_url)] + ([] if agent_url is None else [_origin(agent_url)])
+    plaid = ""
+    if plaid_api_url is not None:
+        origins.append(_origin(plaid_api_url))
+        plaid = f"script-src 'self' {PLAID_LINK_SCRIPT}; frame-src {PLAID_LINK_FRAME}; "
     return {
         "Content-Security-Policy": (
-            f"default-src 'self'; connect-src 'self' {' '.join(origins)}; "
+            f"default-src 'self'; {plaid}connect-src 'self' {' '.join(origins)}; "
             "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
         ),
         "X-Content-Type-Options": "nosniff",
@@ -56,11 +70,16 @@ REVALIDATE = "no-cache"
 
 
 def mount_web_client(
-    app: FastAPI, root: Path, issuer_url: str, agent_url: str | None = None
+    app: FastAPI,
+    root: Path,
+    issuer_url: str,
+    agent_url: str | None = None,
+    *,
+    plaid_api_url: str | None = None,
 ) -> None:
     """Serve the build in ``root`` at ``/app/``, and send ``/`` there."""
     root = root.resolve()
-    headers = security_headers(issuer_url, agent_url)
+    headers = security_headers(issuer_url, agent_url, plaid_api_url)
     index = root / "index.html"
 
     def respond(path: Path) -> Response:

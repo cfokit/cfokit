@@ -13,6 +13,7 @@ export { formatMoney } from "./formatMoney";
 export { MoneyTable, type Column, type Row } from "./MoneyTable";
 export { Notice } from "./Notice";
 export { Progress } from "./Progress";
+export { Select } from "./Select";
 export { StepIndicator } from "./StepIndicator";
 export { TextField } from "./TextField";
 export { TextLink } from "./TextLink";

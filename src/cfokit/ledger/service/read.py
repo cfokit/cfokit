@@ -13,12 +13,20 @@ from datetime import UTC, datetime
 
 from cfokit.ledger.errors import EntityNotFound, NotAuthorized, TransactionNotFound
 from cfokit.ledger.repository.administration import Entity
+from cfokit.ledger.repository.reports import Account
 from cfokit.ledger.repository.transactions import StoredTransaction
 from cfokit.ledger.repository.unit_of_work import Database
 from cfokit.ledger.service.authorization import Capability, authorize
 from cfokit.ledger.service.principal import Principal
 
-__all__ = ["Entity", "list_entities", "read_entity", "read_transaction"]
+__all__ = [
+    "Account",
+    "Entity",
+    "list_accounts",
+    "list_entities",
+    "read_entity",
+    "read_transaction",
+]
 
 
 def read_transaction(
@@ -52,6 +60,17 @@ def read_entity(database: Database, *, entity_id: str, principal: Principal) -> 
     if found is None:  # pragma: no cover — `entity_write` refused an absent entity already
         raise EntityNotFound(f"no entity {entity_id}")
     return found
+
+
+def list_accounts(database: Database, *, entity_id: str, principal: Principal) -> list[Account]:
+    """Every account in the entity's chart, parents before children, in code order.
+
+    Every account, balance or none: an account opened for a new bank has nothing in it yet and
+    is exactly the one a feed should land on. Needs the same grant as reading the books.
+    """
+    with database.entity_write(entity_id) as write:
+        authorize(write, Capability.READ, principal)
+        return write.chart()
 
 
 def list_entities(database: Database, *, principal: Principal) -> list[Entity]:

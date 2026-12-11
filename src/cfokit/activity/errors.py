@@ -8,9 +8,13 @@ from __future__ import annotations
 from cfokit.ledger.errors import LedgerError
 
 __all__ = [
+    "FeedAccountUnknown",
+    "FeedAlreadyConnected",
+    "FeedConnectionNotFound",
     "FeedProviderFailed",
     "FeedSyncUnsettled",
     "FeedTokenUnreadable",
+    "FeedUnavailable",
     "LineOutsidePeriod",
     "StatementDoesNotBalance",
     "StatementInvalid",
@@ -105,3 +109,39 @@ class FeedTokenUnreadable(LedgerError):
 
     code = "feed_token_unreadable"
     status = 500
+
+
+class FeedConnectionNotFound(LedgerError):
+    """No bank feed connection with this id in this entity."""
+
+    code = "feed_connection_not_found"
+    status = 404
+
+
+class FeedAlreadyConnected(LedgerError):
+    """The entity already holds this link to the institution (ADR-0062 § 3).
+
+    A second connection to the same link would sync every transaction twice. The person
+    repairs the one they have instead.
+    """
+
+    code = "feed_already_connected"
+    status = 409
+
+
+class FeedAccountUnknown(LedgerError):
+    """A mapping names a provider account the link does not reach."""
+
+    code = "feed_account_unknown"
+    status = 422
+
+
+class FeedUnavailable(LedgerError):
+    """This deployment connects no bank: it names no feed provider (ADR-0062 § 2).
+
+    The routes are served either way, because the published contract does not depend on how a
+    deployment is configured; this is what they answer where uploads remain the only way in.
+    """
+
+    code = "feed_unavailable"
+    status = 501

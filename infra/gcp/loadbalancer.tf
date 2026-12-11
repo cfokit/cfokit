@@ -54,7 +54,9 @@ resource "google_compute_backend_bucket" "web" {
   }
 
   # The same headers the REST service sends for /app/, from one source: security_headers() in
-  # src/cfokit/server/web.py. tests/test_gcp_infrastructure.py asserts they agree.
+  # src/cfokit/server/web.py. tests/test_gcp_infrastructure.py asserts they agree. This
+  # deployment runs no bank feed, so Plaid is not named here; the change that sets
+  # FEED_PROVIDER=plaid on the services adds Plaid's script, frame and API here too (ADR-0086).
   custom_response_headers = [
     "Content-Security-Policy: default-src 'self'; connect-src 'self' ${local.issuer_origin} https://${local.agent_host}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
     "X-Content-Type-Options: nosniff",

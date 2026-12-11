@@ -154,7 +154,7 @@ a CDN at the same path and origin instead; on GCP it does
 `Content-Security-Policy: default-src 'self'`, and no script, style or font from another origin:
 everything the client needs is built into its own bundle, as files, never inlined as `data:`
 URIs. The one other origin the page may reach is the issuer's, with `connect-src`: signing in
-fetches its metadata and exchanges a code at its token endpoint (§ 1). Anything read from a user's file or
+fetches its metadata and exchanges a code at its token endpoint (§ 1). A deployment that connects banks through Plaid also allows Plaid Link's one script, its frame and its API, and nothing more ([ADR-0086](0086-the-web-client-may-load-plaid-link-from-plaid-s-address.md)). Anything read from a user's file or
 from the books is rendered as text, never as markup — which React does by default, and
 `dangerouslySetInnerHTML` is forbidden by lint. Whatever code ships to the browser carries no
 copyleft license.

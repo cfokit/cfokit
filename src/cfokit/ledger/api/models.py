@@ -234,6 +234,24 @@ class AccountCreatedResponse(BaseModel):
     account_id: str
 
 
+class AccountModel(BaseModel):
+    """One account in the chart."""
+
+    account_id: str
+    code: str
+    name: str
+    account_type: str = Field(
+        description="asset, liability, equity, income or expense, as the chart records it."
+    )
+    parent_code: str | None = None
+
+
+class AccountsResponse(BaseModel):
+    """The whole chart, parents before children, in code order."""
+
+    accounts: list[AccountModel]
+
+
 class CloseYearRequest(BaseModel):
     """Close the fiscal year containing this date (LED-12).
 

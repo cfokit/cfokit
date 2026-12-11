@@ -462,3 +462,16 @@ def test_a_feed_line_is_named_for_its_connection_and_the_banks_id() -> None:
     assert line_reference(CONNECTION, "txn-1") == f"feed:{CONNECTION}:txn-1"
     with pytest.raises(ValueError):
         line_reference(CONNECTION, "")
+
+
+def test_the_provider_never_learns_who_is_linking() -> None:
+    """Plaid asks that `client_user_id` carry no personal information
+    (https://plaid.com/docs/api/link/#linktokencreate), and an issuer's subject can be an email
+    address. The reference is stable for one person and differs between two."""
+    from cfokit.activity.feed_service import feed_user_reference
+
+    reference = feed_user_reference("geoff@example.com")
+
+    assert "geoff" not in reference and "example" not in reference
+    assert reference == feed_user_reference("geoff@example.com")
+    assert reference != feed_user_reference("tijana@example.com")

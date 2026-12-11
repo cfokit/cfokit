@@ -225,6 +225,39 @@ TABLES: tuple[tuple[str, str], ...] = (
         " FROM work_attempt WHERE entity_id = %(entity_id)s ORDER BY run_id, attempt",
     ),
     (
+        # A bank feed: what was connected, which of its accounts maps to which ledger account,
+        # each sync with every change it received as received, and what each sync handed to
+        # assignment (ADR-0062). `EXP-02` names raw ingested payloads. The sealed access token
+        # does not go: it is a credential, it opens only under this deployment's key, and a
+        # receiving deployment connects the bank again.
+        "feed_connection",
+        "SELECT id, provider, item_id, institution_name, connected_by, connected_at"
+        " FROM feed_connection WHERE entity_id = %(entity_id)s ORDER BY connected_at, id",
+    ),
+    (
+        "feed_account",
+        "SELECT id, connection_id, provider_account_id, account_id, name, mask, mapped_by,"
+        " mapped_at FROM feed_account WHERE entity_id = %(entity_id)s ORDER BY mapped_at, id",
+    ),
+    (
+        "feed_sync",
+        "SELECT id, sequence, connection_id, run_id, window_start, window_end, cursor_before,"
+        " cursor_after, added, modified, removed, pending, update_status, pages, restarts,"
+        " synced_at FROM feed_sync WHERE entity_id = %(entity_id)s ORDER BY sequence",
+    ),
+    (
+        "feed_change",
+        "SELECT id, connection_id, sync_id, position, kind, transaction_id,"
+        " provider_account_id, pending, pending_transaction_id, transaction_date, amount,"
+        " commodity, payee, description, received FROM feed_change"
+        " WHERE entity_id = %(entity_id)s ORDER BY sync_id, position",
+    ),
+    (
+        "feed_handoff",
+        "SELECT sync_id, run_id, lines, booked, unresolved, handed_at FROM feed_handoff"
+        " WHERE entity_id = %(entity_id)s ORDER BY handed_at, sync_id",
+    ),
+    (
         # Conversations with CFOKit's runtime: the record of what an agent was given and did
         # (`EXP-02`, `SOC1-06`, ADR-0076). A file's row here carries its identity, not its
         # bytes; the bytes travel beside the tables, named by their digest (`file_contents`).

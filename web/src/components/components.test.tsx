@@ -14,6 +14,7 @@ import {
   Notice,
   Progress,
   StepIndicator,
+  Select,
   TextField,
   TextLink,
 } from ".";
@@ -83,6 +84,44 @@ describe("TextField", () => {
     const input = screen.getByLabelText("Amount");
     expect(input.className).toContain("text-input");
     expect(input.getAttribute("inputmode")).toBe("decimal");
+  });
+});
+
+describe("Select", () => {
+  const options = [
+    { value: "1000", label: "1000 Bank" },
+    { value: "none", label: "Don't bring in" },
+  ];
+
+  test("its label, help and error belong to the control", () => {
+    render(
+      <Select
+        label="Lands in"
+        options={options}
+        help="Where this account's activity goes."
+        error="Choose one."
+      />,
+    );
+    const select = screen.getByLabelText("Lands in");
+    expect(select.tagName).toBe("SELECT");
+    expect(select.getAttribute("aria-invalid")).toBe("true");
+    const described = (select.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toEqual(["Where this account's activity goes.", "Choose one."]);
+  });
+
+  test("offers the options in the order given, by their words", () => {
+    render(<Select label="Lands in" options={options} />);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "1000 Bank",
+      "Don't bring in",
+    ]);
+  });
+
+  test("the chosen text is input size, so iOS Safari does not zoom", () => {
+    render(<Select label="Lands in" options={options} />);
+    expect(screen.getByLabelText("Lands in").className).toContain("text-input");
   });
 });
 
