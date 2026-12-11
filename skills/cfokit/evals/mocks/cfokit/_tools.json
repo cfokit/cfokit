@@ -736,7 +736,12 @@
                 "type": "string"
               },
               "source_kind": {
-                "$ref": "#/$defs/SourceKind"
+                "enum": [
+                  "upload",
+                  "manual"
+                ],
+                "title": "Source Kind",
+                "type": "string"
               },
               "source_ref": {
                 "title": "Source Ref",
@@ -810,16 +815,6 @@
             ],
             "title": "PredicateArgument",
             "type": "object"
-          },
-          "SourceKind": {
-            "description": "How a candidate reached us. Matchable, because it is a legitimate discriminator:\na figure keyed by hand and one delivered by a feed are not equally trusted.",
-            "enum": [
-              "feed",
-              "upload",
-              "manual"
-            ],
-            "title": "SourceKind",
-            "type": "string"
           }
         },
         "properties": {
@@ -1311,7 +1306,12 @@
                 "type": "string"
               },
               "source_kind": {
-                "$ref": "#/$defs/SourceKind"
+                "enum": [
+                  "upload",
+                  "manual"
+                ],
+                "title": "Source Kind",
+                "type": "string"
               },
               "source_ref": {
                 "title": "Source Ref",
@@ -1334,16 +1334,6 @@
             ],
             "title": "CandidateArgument",
             "type": "object"
-          },
-          "SourceKind": {
-            "description": "How a candidate reached us. Matchable, because it is a legitimate discriminator:\na figure keyed by hand and one delivered by a feed are not equally trusted.",
-            "enum": [
-              "feed",
-              "upload",
-              "manual"
-            ],
-            "title": "SourceKind",
-            "type": "string"
           }
         },
         "properties": {

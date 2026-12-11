@@ -21,7 +21,7 @@ from mcp.server import MCPServer
 from pydantic import BaseModel
 
 from cfokit.assignment import Counterpart, CounterpartKind, Field, Operator, Predicate
-from cfokit.assignment.candidate import Candidate, SourceKind
+from cfokit.assignment.candidate import CallerSourceKind, Candidate
 from cfokit.assignment.errors import NotACounterpart
 from cfokit.assignment.repository import StoredDecision
 from cfokit.assignment.service import (
@@ -95,7 +95,7 @@ class CandidateArgument(BaseModel):
     commodity: str
     source_account_id: str
     transaction_date: date
-    source_kind: SourceKind
+    source_kind: CallerSourceKind
     source_ref: str
     description: str | None = None
 

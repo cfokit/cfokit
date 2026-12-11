@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from pydantic import Field as Body
 
 from cfokit.assignment import Counterpart, CounterpartKind, Field, Operator, Predicate
-from cfokit.assignment.candidate import Candidate, SourceKind
+from cfokit.assignment.candidate import CallerSourceKind, Candidate
 from cfokit.assignment.repository import StoredDecision
 from cfokit.assignment.service import (
     Booked,
@@ -102,7 +102,10 @@ class CandidateModel(BaseModel):
     commodity: str
     source_account_id: str = Body(description="The entity's own account it appeared on.")
     transaction_date: date
-    source_kind: SourceKind
+    source_kind: CallerSourceKind = Body(
+        description="Upload or manual. A feed's lines are written only by CFOKit's own "
+        "synchronization, never sent by a caller (ADR-0062 § 1)."
+    )
     source_ref: str = Body(
         description="The source's own name for this line. Its identity: running the same "
         "line again replays rather than booking it twice, and two identical lines are two "
