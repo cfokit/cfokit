@@ -23,6 +23,10 @@ export TF_VAR_region="$CFOKIT_REGION"
 export TF_VAR_zone="$CFOKIT_ZONE"
 export TF_VAR_domain="$CFOKIT_DOMAIN"
 export TF_VAR_github_repository="$CFOKIT_REPOSITORY"
+# The bank feed (ADR-0062): unset runs none. CFOKIT_PLAID_ENV is sandbox or production; the
+# client id is an identifier, and Plaid's secret is populated out of band (secrets.tf).
+export TF_VAR_plaid_environment="${CFOKIT_PLAID_ENV:-}"
+export TF_VAR_plaid_client_id="${CFOKIT_PLAID_CLIENT_ID:-}"
 # Who may open the issuer's admin console through IAP: whoever runs the setup, unless set. Read
 # at run time so no address is kept in the repository.
 if [ -z "${TF_VAR_admin_members:-}" ]; then

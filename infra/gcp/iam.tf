@@ -24,6 +24,19 @@ resource "google_service_account" "agent" {
   display_name = "CFOKit's agent, behind the web app's chat"
 }
 
+# Unattended work (ADR-0061 § 3): its own identity, so what only a pass needs — opening a bank
+# feed's token (ADR-0062 § 6) — is granted to the pass alone.
+resource "google_service_account" "work" {
+  account_id   = "cfokit-work"
+  display_name = "CFOKit unattended work"
+}
+
+# What starts a pass on the tick (work.tf), and can do nothing else.
+resource "google_service_account" "tick" {
+  account_id   = "cfokit-tick"
+  display_name = "CFOKit work tick, from Cloud Scheduler"
+}
+
 resource "google_service_account" "deploy" {
   account_id   = "cfokit-deploy"
   display_name = "CFOKit deploy, from GitHub Actions on main"
@@ -39,6 +52,9 @@ locals {
     "agent-client-secret/identity" = { secret = "agent-client-secret", member = google_service_account.identity.member }
     "agent-client-secret/agent"    = { secret = "agent-client-secret", member = google_service_account.agent.member }
     "anthropic-api-key"            = { secret = "anthropic-api-key", member = google_service_account.agent.member }
+    "database-url-app/work"        = { secret = "database-url-app", member = google_service_account.work.member }
+    "plaid-secret/service"         = { secret = "plaid-secret", member = google_service_account.service.member }
+    "plaid-secret/work"            = { secret = "plaid-secret", member = google_service_account.work.member }
   }
 }
 
@@ -96,6 +112,7 @@ resource "google_service_account_iam_member" "deploy_acts_as" {
     migrate  = google_service_account.migrate.name
     identity = google_service_account.identity.name
     agent    = google_service_account.agent.name
+    work     = google_service_account.work.name
   }
   service_account_id = each.value
   role               = "roles/iam.serviceAccountUser"

@@ -8,8 +8,8 @@ work that synchronizes.
 data of the seal, so sealed bytes copied onto another connection, or into another company's
 row, do not open — a database write that moves them cannot also move what they unlock.
 
-Two seals meet one protocol. On GCP a Cloud KMS key the service can only encrypt with and the
-work can only decrypt with; that one arrives with the infrastructure that creates the key.
+Two seals meet one protocol. On GCP, `cfokit.activity.kms.KmsSeal`: a Cloud KMS key the
+service can only encrypt with and the work can only decrypt with, named by `FEED_TOKEN_KMS_KEY`.
 Here, and everywhere without a cloud account, `LocalSeal`: AES-256-GCM from `cryptography`,
 which is already a dependency (ADR-0057), under a key from `FEED_TOKEN_KEY`.
 """

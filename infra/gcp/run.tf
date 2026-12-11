@@ -20,15 +20,28 @@ locals {
     AUTH_AUDIENCE   = local.audience
     LOG_LEVEL       = "info"
   }
+
+  # The bank feed, where var.plaid_environment names one (ADR-0062): read by the REST service,
+  # which connects a bank, and the worker, which syncs it. Empty everywhere otherwise, so no
+  # service runs a feed. The token is sealed with Cloud KMS (secrets.tf), never a local key.
+  # Filtered rather than chosen with `? :`, whose two sides must be the same type.
+  feed_on = var.plaid_environment != ""
+  feed_env = { for name, value in {
+    FEED_PROVIDER      = "plaid"
+    PLAID_ENV          = var.plaid_environment
+    PLAID_CLIENT_ID    = var.plaid_client_id
+    FEED_TOKEN_KMS_KEY = google_kms_crypto_key.feed_tokens.id
+  } : name => value if local.feed_on }
+  feed_secrets = { for name, secret in { PLAID_SECRET = "plaid-secret" } : name => secret if local.feed_on }
 }
 
 resource "google_cloud_run_v2_service" "api" {
   for_each = {
-    rest = { host = local.app_host, extra = {
+    rest = { host = local.app_host, secrets = local.feed_secrets, extra = merge(local.feed_env, {
       MCP_PUBLIC_BASE_URL   = "https://${local.mcp_host}"
       AGENT_PUBLIC_BASE_URL = "https://${local.agent_host}"
-    } }
-    mcp = { host = local.mcp_host, extra = { WEB_PUBLIC_BASE_URL = "https://${local.app_host}" } }
+    }) }
+    mcp = { host = local.mcp_host, secrets = {}, extra = { WEB_PUBLIC_BASE_URL = "https://${local.app_host}" } }
   }
 
   name                = "cfokit-${each.key}"
@@ -70,12 +83,15 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
 
-      env {
-        name = "DATABASE_URL"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.this["database-url-app"].secret_id
-            version = "latest"
+      dynamic "env" {
+        for_each = merge({ DATABASE_URL = "database-url-app" }, each.value.secrets)
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -122,6 +138,11 @@ resource "google_cloud_run_v2_service" "api" {
       client,
       client_version,
     ]
+
+    precondition {
+      condition     = !local.feed_on || var.plaid_client_id != ""
+      error_message = "plaid_client_id is needed when plaid_environment is set."
+    }
   }
 
   depends_on = [google_secret_manager_secret_iam_member.reader]
@@ -587,4 +608,80 @@ resource "google_cloud_run_v2_job" "migrate" {
   }
 
   depends_on = [google_secret_manager_secret_iam_member.reader]
+}
+
+# ---------------------------------------------------------------------------------------------
+# Unattended work (ADR-0061 § 3): one pass of the queue, started every fifteen minutes by the
+# tick in work.tf. A pass runs what is due and exits, within its ten-minute budget; a run cut off
+# is due again and runs from the start. It reads the database as cfokit_app, as the services do,
+# and the bank feed's settings where one runs. The deploy updates its image with the services'.
+# ---------------------------------------------------------------------------------------------
+resource "google_cloud_run_v2_job" "work" {
+  name                = "cfokit-work"
+  location            = var.region
+  deletion_protection = true
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.work.email
+      # The queue retries a failed run itself (ADR-0061 § 4); a retried task would run the pass
+      # again, not the run.
+      max_retries = 0
+      timeout     = "900s"
+
+      vpc_access {
+        network_interfaces {
+          network    = local.vpc_egress.network
+          subnetwork = local.vpc_egress.subnetwork
+        }
+        egress = "PRIVATE_RANGES_ONLY"
+      }
+
+      containers {
+        image   = local.app_image
+        command = ["python", "-m", "cfokit.server", "work", "--once"]
+
+        dynamic "env" {
+          for_each = merge(local.service_env, local.feed_env, {
+            PUBLIC_BASE_URL = "https://${local.app_host}"
+          })
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = merge({ DATABASE_URL = "database-url-app" }, local.feed_secrets)
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.this[env.value].secret_id
+                version = "latest"
+              }
+            }
+          }
+        }
+
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "512Mi"
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+      client,
+      client_version,
+    ]
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.reader, google_kms_crypto_key_iam_member.feed_tokens]
 }

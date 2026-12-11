@@ -52,6 +52,10 @@
     "error": "FeedConnectionNotFound"
   },
   {
+    "code": "feed_key_unavailable",
+    "error": "FeedKeyUnavailable"
+  },
+  {
     "code": "feed_provider_failed",
     "error": "FeedProviderFailed"
   },

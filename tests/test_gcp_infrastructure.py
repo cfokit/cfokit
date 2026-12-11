@@ -9,6 +9,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
+from cfokit.activity.plaid import BASE_URLS
 from cfokit.server.web import security_headers
 
 GCP = Path(__file__).resolve().parent.parent / "infra" / "gcp"
@@ -26,35 +29,109 @@ def _default(name: str) -> str:
     return match.group(1)
 
 
-def test_the_bucket_sends_the_headers_the_rest_service_sends() -> None:
+def _plaid_locals() -> tuple[str, str]:
+    """The two strings loadbalancer.tf adds to the CSP where a Plaid feed runs (ADR-0086)."""
+    terraform = _terraform()
+    link = re.search(r'plaid_link\s*=\s*local\.feed_on \? "([^"]*)" : ""', terraform)
+    api = re.search(r'plaid_api\s*=\s*local\.feed_on \? "([^"]*)" : ""', terraform)
+    assert link and api
+    return link.group(1), api.group(1)
+
+
+@pytest.mark.parametrize("plaid_environment", ["", "sandbox", "production"])
+def test_the_bucket_sends_the_headers_the_rest_service_sends(plaid_environment: str) -> None:
     """ADR-0055 § 2: one set of security headers, from `security_headers()`, in two serving
-    paths. The OpenTofu writes the issuer's and the agent's origins as references; resolved,
-    every header the REST service sends for /app/, told where the agent is, must be configured
-    on the backend bucket verbatim."""
+    paths. The OpenTofu writes the issuer's and the agent's origins, and Plaid's entries, as
+    references. Resolved for each value of `plaid_environment`, every header the REST service
+    sends for /app/ must be configured on the backend bucket verbatim (ADR-0086)."""
     domain = _default("domain")
     issuer_origin, agent_origin = f"https://auth.{domain}", f"https://agent.{domain}"
+    environment = plaid_environment
+    link, api = _plaid_locals() if environment else ("", "")
     configured = (
         _terraform()
         .replace("${local.issuer_origin}", issuer_origin)
         .replace("https://${local.agent_host}", agent_origin)
+        .replace("${local.plaid_link}", link)
+        .replace(
+            "${local.plaid_api}", api.replace("${var.plaid_environment}", plaid_environment)
+        )
     )
 
-    headers = security_headers(f"{issuer_origin}/realms/cfokit", agent_origin)
+    headers = security_headers(
+        f"{issuer_origin}/realms/cfokit",
+        agent_origin,
+        BASE_URLS[plaid_environment] if plaid_environment else None,
+    )
     for name, value in headers.items():
         assert f'"{name}: {value}"' in configured, name
 
 
-def test_the_bucket_names_plaid_exactly_when_the_services_run_plaid() -> None:
-    """ADR-0086: Plaid's address is allowed only where the deployment connects banks through
-    Plaid. The CDN and the REST service must agree on that as on everything else, so the bucket
-    names Plaid if and only if the services are configured with FEED_PROVIDER=plaid."""
-    configured = _terraform()
-    runs_plaid = re.search(r'FEED_PROVIDER\s*=\s*"plaid"', configured) is not None
-    bucket = re.search(
-        r'resource "google_compute_backend_bucket" "web".*?\n\}', configured, re.DOTALL
+def _block(kind: str, name: str) -> str:
+    match = re.search(rf'resource "{kind}" "{name}" \{{(.*?)\n\}}\n', _terraform(), re.DOTALL)
+    assert match, (kind, name)
+    return match.group(1)
+
+
+def test_the_feed_runs_only_where_plaid_is_named_and_in_both_places_that_need_it() -> None:
+    """ADR-0062 § 2: no feed unless the deployment names one. `feed_on` is the one switch, and
+    the REST service, which connects a bank, and the worker, which syncs it, read the same
+    settings; the token is sealed with Cloud KMS on GCP, never a local key (§ 6)."""
+    terraform = _terraform()
+    assert re.search(r'feed_on\s*=\s*var\.plaid_environment != ""', terraform)
+    assert re.search(r'variable "plaid_environment" \{[^}]*default\s*=\s*""', terraform)
+    assert "FEED_TOKEN_KEY" not in terraform
+    assert re.search(
+        r"FEED_TOKEN_KMS_KEY\s*=\s*google_kms_crypto_key\.feed_tokens\.id", terraform
     )
-    assert bucket
-    assert ("plaid" in bucket.group(0).split("custom_response_headers", 1)[1]) == runs_plaid
+    api = _block("google_cloud_run_v2_service", "api")
+    assert "rest = { host = local.app_host, secrets = local.feed_secrets" in api
+    assert "extra = merge(local.feed_env," in api
+    work = _block("google_cloud_run_v2_job", "work")
+    assert "local.feed_env" in work and "local.feed_secrets" in work
+
+
+def test_only_the_service_seals_and_only_the_worker_opens_a_feed_token() -> None:
+    """ADR-0062 § 6: the process that faces the internet may encrypt with the key and nothing
+    more; the worker may decrypt and nothing more. No other grant on the key."""
+    grants = _block("google_kms_crypto_key_iam_member", "feed_tokens")
+    assert re.search(
+        r'"roles/cloudkms\.cryptoKeyEncrypter", member = google_service_account\.service',
+        grants,
+    )
+    assert re.search(
+        r'"roles/cloudkms\.cryptoKeyDecrypter", member = google_service_account\.work',
+        grants,
+    )
+    assert len(re.findall(r"role\s*=", grants)) == 3  # the two above, and the resource's own
+    assert "prevent_destroy = true" in _block("google_kms_crypto_key", "feed_tokens")
+
+
+def test_a_pass_runs_once_as_its_own_identity_and_the_tick_can_only_start_it() -> None:
+    """ADR-0061 § 3: `work --once` as cfokit-work, started every fifteen minutes by an identity
+    holding `roles/run.jobsExecutor` on that job and nothing else."""
+    work = _block("google_cloud_run_v2_job", "work")
+    assert 'command = ["python", "-m", "cfokit.server", "work", "--once"]' in work
+    assert "service_account = google_service_account.work.email" in work
+    assert 'DATABASE_URL = "database-url-app"' in work
+    scheduler = _block("google_cloud_scheduler_job", "work")
+    assert 'schedule  = "*/15 * * * *"' in scheduler
+    assert "google_cloud_run_v2_job.work.name}:run" in scheduler
+    assert "service_account_email = google_service_account.tick.email" in scheduler
+    granted = re.findall(r"member\s*=\s*google_service_account\.tick\.member", _terraform())
+    assert len(granted) == 1
+    assert 'role     = "roles/run.jobsExecutor"' in _block(
+        "google_cloud_run_v2_job_iam_member", "tick"
+    )
+
+
+def test_the_deploy_updates_the_worker_to_the_services_image() -> None:
+    """ADR-0061 § 3: the job's image is updated in the step that updates the services'."""
+    deploy = (GCP / "setup" / "deploy.sh").read_text(encoding="utf-8")
+    assert (
+        'gcloud run jobs update cfokit-work --region "$CFOKIT_REGION" --image "$app"' in deploy
+    )
+    assert deploy.index("cfokit-rest cfokit-mcp") < deploy.index("jobs update cfokit-work")
 
 
 def test_no_database_role_is_declared() -> None:

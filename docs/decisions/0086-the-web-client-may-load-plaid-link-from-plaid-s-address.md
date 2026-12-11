@@ -79,10 +79,10 @@ stand-in hands back today, so the rest of the page is unchanged.
 
 ### 3. One source for both serving paths
 
-`security_headers()` builds the policy for both, as before. The GCP configuration runs no bank feed
-today, so its CDN names no Plaid address; the change that sets `FEED_PROVIDER=plaid` on its services
-adds the same three entries to the CDN's headers, and a test fails if one names Plaid without the
-other.
+`security_headers()` builds the policy for both, as before. On GCP one variable, `plaid_environment`,
+both gives the REST service `FEED_PROVIDER=plaid` and adds the same three entries to the CDN's
+headers; empty, the default, it does neither, so the CDN names no Plaid address. A test resolves the
+CDN's header for each value and requires it to equal what the REST service sends.
 
 ### Consequences
 
@@ -101,7 +101,8 @@ other.
 
 `tests/test_web_client_serving.py` asserts the three entries appear when the provider is Plaid, and
 that no Plaid address, `script-src` or `frame-src` appears otherwise. `tests/test_gcp_infrastructure.py`
-asserts the CDN names Plaid exactly when the services run it. The web client's tests assert the page
+asserts the CDN's policy equals the REST service's with no feed, with Plaid's sandbox and with its
+production environment. The web client's tests assert the page
 adds Link's script only for Plaid, and hands what Link returns to the same connect request the replay
 uses. Whether Link opens under this policy in a browser is checked by hand, in Plaid's sandbox,
 before a deployment first sets `FEED_PROVIDER=plaid`.

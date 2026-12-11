@@ -91,6 +91,14 @@ for service in cfokit-rest cfokit-mcp cfokit-agent; do
 done
 gcloud run services update cfokit-identity --region "$CFOKIT_REGION" --image "$identity" --quiet >/dev/null
 done_ "cfokit-identity"
+# Unattended work runs the services' image (ADR-0061 § 3). A deployment whose OpenTofu predates
+# the job has none to update yet; setup/apply.sh creates it.
+if gcloud run jobs describe cfokit-work --region "$CFOKIT_REGION" >/dev/null 2>&1; then
+  gcloud run jobs update cfokit-work --region "$CFOKIT_REGION" --image "$app" --quiet >/dev/null
+  done_ "cfokit-work"
+else
+  need "cfokit-work does not exist yet: run setup/apply.sh to create it"
+fi
 
 CFOKIT_ASSET="$(cd "$work/build" && find assets -name '*.js' | head -1)" \
   "$(dirname "$0")/check.sh"

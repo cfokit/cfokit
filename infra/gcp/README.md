@@ -9,13 +9,14 @@ not know it is on GCP.
 | File | What it declares |
 |---|---|
 | `versions.tf` | The provider, the state backend, and state encryption with Cloud KMS |
-| `variables.tf` | Project, region, zone, domain, the repository allowed to deploy, and who is let into the admin console and alerted |
+| `variables.tf` | Project, region, zone, domain, the repository allowed to deploy, who is let into the admin console and alerted, and the bank feed's Plaid environment |
 | `main.tf` | APIs, and the image repository |
 | `network.tf` | The VPC, the subnet services egress into, and private services access |
 | `database.tf` | The Cloud SQL instance and its two databases |
-| `secrets.tf` | Secret containers. Never values |
+| `secrets.tf` | Secret containers, never values, and the key that seals bank feed tokens |
 | `iam.tf` | One identity per runtime, the deploy identity, and GitHub federation |
-| `run.tf` | The REST, MCP and issuer services, and the migration job |
+| `run.tf` | The REST, MCP and issuer services, and the migration and work jobs |
+| `work.tf` | The fifteen-minute tick that starts a pass of unattended work |
 | `loadbalancer.tf` | The web bucket and CDN, the load balancer, the certificate |
 | `armor.tf` | Cloud Armor: rate limits on sign-in and the API |
 | `audit.tf` | Which reads are audit-logged, and how long logs are kept |
@@ -45,7 +46,7 @@ The tutorial runs the scripts in [`setup/`](setup/), in order, and they run the 
 | `foundation.sh` | Network, database, secret containers, identities |
 | `database.sh` | Database roles and every secret's value, none of them ever printed |
 | `images.sh [--latest] [COMMIT]` | Build and push both images, tagged with the commit (and `latest`, before the first apply) |
-| `apply.sh` | Services, the migration job, the web bucket, the load balancer |
+| `apply.sh` | Services, the migration and work jobs, the web bucket, the load balancer |
 | `dns.sh [--wait]` | The three A records to set; waits for them and the certificate |
 | `deploy.sh [COMMIT]` | Build, check for vulnerabilities, migrate, publish the web build, roll out, check |
 | `vulnerabilities.sh IMAGE...` | Wait for each image's scan; fail on a critical vulnerability with a fix |
@@ -73,5 +74,13 @@ and every later one are the same code.
   (`kc.sh update-compatibility check`), both with the issuer's options. Exit 3 means it is not;
   deploy it when no one is signing in. Going back after the new version has started means
   restoring the database, not deploying the old image.
+* **A bank feed** runs where `plaid_environment` names Plaid's `sandbox` or `production`
+  ([ADR-0062](../../docs/decisions/0062-a-bank-feed-is-synchronized-by-cfokit-itself.md)). Empty,
+  the default, runs none. To turn one on: add a version to the `plaid-secret` container holding
+  Plaid's secret for that environment; set `CFOKIT_PLAID_ENV` and `CFOKIT_PLAID_CLIENT_ID` in
+  `~/.config/cfokit/deploy.env`; run `setup/apply.sh`. That gives the REST service and the work
+  job the feed's settings, seals each token with the `feed-tokens` KMS key, and adds Plaid to the
+  web client's CSP ([ADR-0086](../../docs/decisions/0086-the-web-client-may-load-plaid-link-from-plaid-s-address.md)).
+  Switching from sandbox to production is the same three steps with production's values.
 * **A rollback** is `gcloud run services update-traffic` to the previous revision. A migration is
   not rolled back: migrations are written forward-only.
